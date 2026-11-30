@@ -1,10 +1,14 @@
 
 package com.shemhazaicraft.helloauth.configs;
 
+import com.shemhazaicraft.helloauth.security.LoginLockoutProperties;
+import com.shemhazaicraft.helloauth.security.LoginThrottleFilter;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpMethod;
+import org.springframework.security.authentication.LockedException;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -14,6 +18,7 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
@@ -22,6 +27,7 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import java.util.List;
 
 @Configuration
+@EnableConfigurationProperties(LoginLockoutProperties.class)
 public class SecurityConfig {
 
     /**
@@ -96,7 +102,8 @@ public class SecurityConfig {
     @Bean
     @Order(4)
     public SecurityFilterChain defaultSecurityFilterChain(
-            HttpSecurity http
+            HttpSecurity http,
+            LoginThrottleFilter loginThrottleFilter
     ) throws Exception {
 
         CookieCsrfTokenRepository csrfRepository =
@@ -106,7 +113,8 @@ public class SecurityConfig {
                 .cors(Customizer.withDefaults())
                 .authorizeHttpRequests(authorize ->
                         authorize
-                                .requestMatchers("/login", "/api/csrf","/api/v1/public/**")
+                                .requestMatchers("/login", "/api/csrf",
+                                        "/api/v1/public/**", "/error")
                                 .permitAll()
                                 .anyRequest()
                                 .authenticated()
@@ -118,7 +126,18 @@ public class SecurityConfig {
                         form
                                 .loginPage("/login")
                                 .loginProcessingUrl("/login")
+                                // Locked accounts get their own error param so
+                                // the web login page can explain the lockout;
+                                // everything else keeps the generic ?error.
+                                .failureHandler((request, response, exception) ->
+                                        response.sendRedirect(exception instanceof LockedException
+                                                ? "/login?error=locked"
+                                                : "/login?error"))
                                 .permitAll()
+                )
+                .addFilterBefore(
+                        loginThrottleFilter,
+                        UsernamePasswordAuthenticationFilter.class
                 );
 
         return http.build();
@@ -138,7 +157,8 @@ public class SecurityConfig {
         configuration.setAllowedOrigins(
                 List.of(
                         "http://localhost:3000",
-                        "http://localhost:3001"
+                        "http://localhost:3001",
+                        "http://localhost:3100"
                 )
         );
 

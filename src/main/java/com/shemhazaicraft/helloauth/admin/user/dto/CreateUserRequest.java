@@ -17,7 +17,10 @@ public record CreateUserRequest(
         @Size(max = 255)
         String email,
 
-        @NotBlank
+        /**
+         * Optional: omit to create the user with a random placeholder
+         * password and send an invite email instead (set-password link).
+         */
         @Size(min = 8, max = 72)
         String password,
 

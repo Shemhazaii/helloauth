@@ -37,3 +37,19 @@ storage:
   bucket-name: helloauth
 helloauth:
   public-base-url: http://localhost:9000
+  web-login-url: http://localhost:3000/login
+  mail:
+    mode: outbox
+    from: no-reply@helloauth.local
+  password-reset:
+    ttl: PT30M
+    max-requests-per-window: 3
+    window: PT1H
+    web-base-url: http://localhost:3000
+  security:
+    login-lockout:
+      enabled: true
+      max-attempts: 5
+      window: 15m
+      ip-max-attempts: 30
+      ip-window: 10m

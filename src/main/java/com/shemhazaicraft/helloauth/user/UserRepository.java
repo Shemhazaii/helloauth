@@ -18,6 +18,8 @@ public interface UserRepository extends
 
     Optional<User> findByEmail(String email);
 
+    long countByEnabledTrue();
+
     boolean existsByUsername(String username);
 
     boolean existsByEmail(String email);

@@ -84,3 +84,12 @@ CREATE TABLE IF NOT EXISTS oauth2_authorization_consent (
     authorities varchar(1000) NOT NULL,
     PRIMARY KEY (registered_client_id, principal_name)
     );
+CREATE TABLE IF NOT EXISTS oauth_session_device (
+    authorization_id varchar(100) NOT NULL,
+    registered_client_id varchar(100) NOT NULL,
+    subject varchar(200) NOT NULL,
+    user_agent varchar(300) DEFAULT NULL,
+    ip varchar(64) DEFAULT NULL,
+    started_at timestamp DEFAULT NULL,
+    PRIMARY KEY (authorization_id)
+    );

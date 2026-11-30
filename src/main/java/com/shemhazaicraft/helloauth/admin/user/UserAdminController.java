@@ -1,10 +1,14 @@
 package com.shemhazaicraft.helloauth.admin.user;
 
 import com.shemhazaicraft.helloauth.admin.user.dto.CreateUserRequest;
+import com.shemhazaicraft.helloauth.admin.user.dto.UpdateUserRequest;
 import com.shemhazaicraft.helloauth.admin.user.dto.UserAdminResponse;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.UUID;
@@ -62,5 +66,24 @@ public class UserAdminController {
             @Valid @RequestBody CreateUserRequest request
     ) {
         return userAdminService.createUser(request);
+    }
+
+    @PatchMapping("/{id}")
+    public UserAdminResponse updateUser(
+            @PathVariable UUID id,
+            @Valid @RequestBody UpdateUserRequest request,
+            @AuthenticationPrincipal Jwt principal
+    ) {
+        String actorSubject = principal != null
+                ? principal.getSubject()
+                : "";
+
+        return userAdminService.updateUser(id, request, actorSubject);
+    }
+
+    @PostMapping("/{id}/invite")
+    public ResponseEntity<Void> resendInvite(@PathVariable UUID id) {
+        userAdminService.resendInvite(id);
+        return ResponseEntity.accepted().build();
     }
 }

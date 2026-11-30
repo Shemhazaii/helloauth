@@ -1,5 +1,6 @@
 package com.shemhazaicraft.helloauth.configs;
 
+import com.shemhazaicraft.helloauth.session.SessionRecordingAuthorizationService;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -17,9 +18,12 @@ public class OAuth2AuthorizationConfig {
             JdbcTemplate jdbcTemplate,
             RegisteredClientRepository registeredClientRepository
     ) {
-        return new JdbcOAuth2AuthorizationService(
-                jdbcTemplate,
-                registeredClientRepository
+        return new SessionRecordingAuthorizationService(
+                new JdbcOAuth2AuthorizationService(
+                        jdbcTemplate,
+                        registeredClientRepository
+                ),
+                jdbcTemplate
         );
     }
 

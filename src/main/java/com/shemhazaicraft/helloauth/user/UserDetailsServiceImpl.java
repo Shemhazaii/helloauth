@@ -1,5 +1,6 @@
 package com.shemhazaicraft.helloauth.user;
 
+import com.shemhazaicraft.helloauth.security.LoginLockoutService;
 import org.jspecify.annotations.NonNull;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
@@ -11,9 +12,14 @@ import org.springframework.stereotype.Service;
 public class UserDetailsServiceImpl implements UserDetailsService {
 
     private final UserRepository userRepository;
+    private final LoginLockoutService loginLockoutService;
 
-    public UserDetailsServiceImpl(UserRepository userRepository) {
+    public UserDetailsServiceImpl(
+            UserRepository userRepository,
+            LoginLockoutService loginLockoutService
+    ) {
         this.userRepository = userRepository;
+        this.loginLockoutService = loginLockoutService;
     }
 
     @Override
@@ -21,12 +27,31 @@ public class UserDetailsServiceImpl implements UserDetailsService {
     public UserDetails loadUserByUsername(@NonNull String username)
             throws UsernameNotFoundException {
 
-        User user = userRepository.findByUsername(username)
-                .orElseThrow(() ->
-                        new UsernameNotFoundException(
-                                "User not found: " + username
-                        )
-                );
+        // Evaluated before the lookup so locked-vs-unknown usernames behave
+        // identically (no existence leak). The lock is surfaced via
+        // accountLocked() rather than by throwing here: DaoAuthenticationProvider
+        // wraps foreign exceptions into InternalAuthenticationServiceException,
+        // which would bypass failure handling and auditing. Its
+        // preAuthenticationChecks reject a locked principal before the
+        // password is ever compared.
+        boolean locked = loginLockoutService.isLocked(username);
+
+        User user = userRepository.findByUsername(username).orElse(null);
+
+        if (user == null) {
+            if (locked) {
+                // Dummy principal: the only outcome is LockedException.
+                return org.springframework.security.core.userdetails.User
+                        .withUsername(username)
+                        .password("{noop}locked-account")
+                        .accountLocked(true)
+                        .authorities("ROLE_NONE")
+                        .build();
+            }
+            throw new UsernameNotFoundException(
+                    "User not found: " + username
+            );
+        }
 
         var authorities = user.getRoles()
                 .stream()
@@ -39,6 +64,7 @@ public class UserDetailsServiceImpl implements UserDetailsService {
                 .withUsername(user.getUsername())
                 .password(user.getPassword())
                 .disabled(!user.isEnabled())
+                .accountLocked(locked)
                 .authorities(authorities)
                 .build();
     }
