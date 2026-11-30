@@ -41,13 +41,19 @@ public class MfaAwareAuthenticationSuccessHandler implements AuthenticationSucce
             MfaProperties properties,
             TrustedDeviceCookieService trustedCookies,
             AuditService auditService,
-            @Value("${helloauth.web-mfa-url:http://localhost:3000/mfa}") String webMfaUrl
+            @Value("${helloauth.web-mfa-url:http://localhost:3000/mfa}") String webMfaUrl,
+            @Value("${helloauth.web-home-url:/}") String webHomeUrl
     ) {
         this.userRepository = userRepository;
         this.properties = properties;
         this.trustedCookies = trustedCookies;
         this.auditService = auditService;
         this.webMfaUrl = webMfaUrl;
+        // Direct sign-ins from the hosted /login page have no saved OAuth
+        // request, so the delegate would land on "/" at the auth-server
+        // origin — a Whitelabel 404. Send them to the account center,
+        // which completes silently against the fresh session.
+        delegate.setDefaultTargetUrl(webHomeUrl);
     }
 
     @Override

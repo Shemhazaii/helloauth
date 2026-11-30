@@ -12,6 +12,7 @@ import com.shemhazaicraft.helloauth.audit.AuditService;
 import com.shemhazaicraft.helloauth.user.UserRepository;
 import com.shemhazaicraft.helloauth.security.LoginLockoutProperties;
 import com.shemhazaicraft.helloauth.security.LoginThrottleFilter;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -181,7 +182,8 @@ public class SecurityConfig {
             MfaService mfaService,
             MfaProperties mfaProperties,
             AuditService auditService,
-            TrustedDeviceCookieService trustedCookies
+            TrustedDeviceCookieService trustedCookies,
+            @Value("${helloauth.web-home-url:/}") String webHomeUrl
     ) {
         // Dedicated ProviderManager: keeping MfaAuthenticationProvider out of
         // the global one so form login's dao auth stays intact.
@@ -192,8 +194,12 @@ public class SecurityConfig {
         // Raw-registered filters get no shared-object wiring: set the pieces
         // the configurer would normally provide.
         filter.setSecurityContextRepository(new HttpSessionSecurityContextRepository());
-        filter.setAuthenticationSuccessHandler(
-                new SavedRequestAwareAuthenticationSuccessHandler());
+        SavedRequestAwareAuthenticationSuccessHandler mfaSuccess =
+                new SavedRequestAwareAuthenticationSuccessHandler();
+        // Same dead-end guard as the form-login handler: a passed MFA
+        // challenge on a direct sign-in has no saved request to replay.
+        mfaSuccess.setDefaultTargetUrl(webHomeUrl);
+        filter.setAuthenticationSuccessHandler(mfaSuccess);
         // Required: SAS reads WebAuthenticationDetails (session id + auth time)
         // from the Authentication when minting tokens; null details blow up
         // the token generator ("authenticationTime cannot be null").

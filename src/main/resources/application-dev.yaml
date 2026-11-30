@@ -39,6 +39,7 @@ helloauth:
   public-base-url: http://localhost:9000
   web-login-url: http://localhost:3000/login
   web-mfa-url: http://localhost:3000/mfa
+  web-home-url: http://localhost:3001
   mail:
     mode: outbox
     from: no-reply@helloauth.local
