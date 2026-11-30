@@ -1,33 +1,88 @@
+# Production profile: NO secrets in this file. Every credential and
+# deployment URL comes from the environment. Placeholders without a
+# default make startup FAIL FAST when the variable is missing —
+# see ProdSecretsValidator for the extra weak/known-value checks.
 spring:
   application:
     name: auth-server
 
+  security:
+    oauth2:
+      authorizationserver:
+        # Issuer is part of every token; a wrong value silently breaks
+        # every client. Required, never defaulted.
+        issuer: ${HELLOAUTH_ISSUER}
+
   datasource:
-    url: jdbc:postgresql://localhost:30432/neo_authserver
-    username: postgres
-    password: postgres
+    url: ${DB_URL:jdbc:postgresql://localhost:30432/neo_authserver}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+
+  mail:
+    host: ${SMTP_HOST:}
+    port: ${SMTP_PORT:587}
+    username: ${SMTP_USERNAME:}
+    password: ${SMTP_PASSWORD:}
 
   jpa:
     hibernate:
-      ddl-auto: update
+      # Flyway owns the schema in prod; Hibernate only verifies it.
+      ddl-auto: validate
     open-in-view: false
     properties:
       hibernate:
-        format_sql: true
+        format_sql: false
+
+  flyway:
+    enabled: true
+    # If a prod DB already exists pre-Flyway, baseline it at V1.
+    baseline-on-migrate: true
+    baseline-version: 1
 
 server:
-  port: 9000
+  port: ${SERVER_PORT:9000}
+
+storage:
+  url: ${STORAGE_URL}
+  access-key: ${STORAGE_ACCESS_KEY}
+  secret-key: ${STORAGE_SECRET_KEY}
+  bucket-name: ${STORAGE_BUCKET:helloauth}
 
 helloauth:
-  alerts:
-    enabled: false
-    admin-emails: []
-    webhook-url: ""
-    cooldown-per-rule: 15m
+  public-base-url: ${HELLOAUTH_ISSUER}
+  web-login-url: ${HELLOAUTH_WEB_LOGIN_URL}
+  web-mfa-url: ${HELLOAUTH_WEB_MFA_URL}
+  web-home-url: ${HELLOAUTH_WEB_HOME_URL}
+
+  clients:
+    # First-party client secrets seeded at startup. Rotate through the
+    # admin UI afterwards; the seed only runs when the row is absent.
+    account-center:
+      client-secret: ${HELLOAUTH_ACCOUNT_CLIENT_SECRET}
+    open-webui:
+      client-secret: ${OPENWEBUI_CLIENT_SECRET}
+
+  mail:
+    mode: ${HELLOAUTH_MAIL_MODE:smtp}
+    from: ${HELLOAUTH_MAIL_FROM:no-reply@helloauth.local}
+
+  password-reset:
+    ttl: PT30M
+    max-requests-per-window: 3
+    window: PT1H
+    signup-ip-limit: 10
+    web-base-url: ${HELLOAUTH_WEB_URL:http://localhost:3000}
+
   security:
+    login-lockout:
+      enabled: true
+      max-attempts: 5
+      window: 15m
+      ip-max-attempts: 30
+      ip-window: 10m
     mfa:
-      enabled: false
-      enforce-role: ROLE_ADMIN
+      enabled: true
+      enforce-role: ""            # blank = every user may enroll
       code-length: 6
       time-step: 30
       allowed-past-steps: 1
@@ -36,6 +91,13 @@ helloauth:
       recovery-code-length: 16
       remember-device-enabled: true
       remember-device-ttl: 30d
-      cookie-name: HELLOAUTH_MFA_DEV
-      cookie-secret: "REPLACE_WITH_SECURE_RANDOM_VALUE"
+      cookie-name: HELLOAUTH_MFA
+      # 32+ char random value, e.g. `openssl rand -base64 48`.
+      cookie-secret: ${HELLOAUTH_MFA_COOKIE_SECRET}
       max-code-attempts: 5
+
+  alerts:
+    enabled: ${HELLOAUTH_ALERTS_ENABLED:true}
+    admin-emails: ${HELLOAUTH_ALERT_ADMIN_EMAILS:}
+    webhook-url: ${HELLOAUTH_ALERT_WEBHOOK_URL:}
+    cooldown-per-rule: 15m

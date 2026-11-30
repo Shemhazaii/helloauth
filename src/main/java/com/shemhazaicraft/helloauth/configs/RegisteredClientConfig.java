@@ -1,5 +1,6 @@
 package com.shemhazaicraft.helloauth.configs;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -23,17 +24,30 @@ import java.util.UUID;
 public class RegisteredClientConfig {
 
     /**
-     * Dev secret for the first-party Account Center client. SAS 7 refuses
-     * refresh tokens to public clients on the code flow, so the client is
+     * First-party Account Center client secret. SAS 7 refuses refresh
+     * tokens to public clients on the code flow, so the client is
      * confidential; the secret is only ever used by the Next.js server.
-     * Rotate via the admin UI before production.
+     * The dev default is convenience only: the prod profile forces
+     * HELLOAUTH_ACCOUNT_CLIENT_SECRET with no default, and
+     * ProdSecretsValidator rejects the dev value there.
      */
-    static final String ACCOUNT_CLIENT_SECRET = "helloauth-account-dev-secret";
+    static final String DEV_ACCOUNT_CLIENT_SECRET = "helloauth-account-dev-secret";
+    static final String DEV_OPENWEBUI_CLIENT_SECRET = "openWebUiClientSecret";
 
     private final PasswordEncoder passwordEncoder;
+    private final String accountClientSecret;
+    private final String openWebUiClientSecret;
 
-    public RegisteredClientConfig(PasswordEncoder passwordEncoder) {
+    public RegisteredClientConfig(
+            PasswordEncoder passwordEncoder,
+            @Value("${helloauth.clients.account-center.client-secret:" + DEV_ACCOUNT_CLIENT_SECRET + "}")
+            String accountClientSecret,
+            @Value("${helloauth.clients.open-webui.client-secret:" + DEV_OPENWEBUI_CLIENT_SECRET + "}")
+            String openWebUiClientSecret
+    ) {
         this.passwordEncoder = passwordEncoder;
+        this.accountClientSecret = accountClientSecret;
+        this.openWebUiClientSecret = openWebUiClientSecret;
     }
 
     @Bean
@@ -140,7 +154,7 @@ public class RegisteredClientConfig {
                 .clientId(existing.getClientId())
                 .clientIdIssuedAt(existing.getClientIdIssuedAt())
                 .clientName(existing.getClientName())
-                .clientSecret(passwordEncoder.encode(ACCOUNT_CLIENT_SECRET))
+                .clientSecret(passwordEncoder.encode(accountClientSecret))
                 .clientAuthenticationMethods(methods -> {
                     methods.clear();
                     methods.add(ClientAuthenticationMethod.CLIENT_SECRET_POST);
@@ -238,7 +252,7 @@ public class RegisteredClientConfig {
                 .withId(UUID.randomUUID().toString())
                 .clientId("helloauth-account")
                 .clientName("HelloAuth Account Center")
-                .clientSecret(passwordEncoder.encode(ACCOUNT_CLIENT_SECRET))
+                .clientSecret(passwordEncoder.encode(accountClientSecret))
                 .clientAuthenticationMethod(
                         ClientAuthenticationMethod.CLIENT_SECRET_POST
                 )
@@ -285,9 +299,7 @@ public class RegisteredClientConfig {
                 .withId(UUID.randomUUID().toString())
                 .clientId("open-webui")
                 .clientName("Open WebUI")
-                .clientSecret(passwordEncoder.encode(
-                        "openWebUiClientSecret"
-                ))
+                .clientSecret(passwordEncoder.encode(openWebUiClientSecret))
                 .clientAuthenticationMethod(
                         ClientAuthenticationMethod.CLIENT_SECRET_BASIC
                 )
