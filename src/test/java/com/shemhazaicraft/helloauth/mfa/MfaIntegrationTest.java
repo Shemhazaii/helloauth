@@ -235,6 +235,33 @@ class MfaIntegrationTest {
     }
 
     @Test
+    void unenrolledAdminBootstrapsWithPasswordOnly() throws Exception {
+        // Deployment bootstrap contract: the seeded admin has no TOTP secret,
+        // yet prod runs with mfa.enabled=true and enforce-role=ADMIN. The
+        // enforce-role gate restricts WHO MAY ENROLL, never who is challenged
+        // (see MfaAwareAuthenticationSuccessHandler: challenge iff enrolled).
+        // If this ever regresses, a fresh prod deploy locks its only admin out.
+        assertThat(admin.isMfaEnabled()).isFalse();
+
+        MockHttpSession session = new MockHttpSession();
+        mockMvc.perform(post("/login")
+                        .session(session).with(csrf())
+                        .param("username", admin.getUsername())
+                        .param("password", RAW_PASSWORD))
+                .andExpect(redirectedUrl("/"));
+        assertThat(session.getAttribute(MfaAuthenticationFilter.PENDING_ATTR)).isNull();
+        assertThat(session.getAttribute("SPRING_SECURITY_CONTEXT")).isNotNull();
+
+        // ...and from that session the admin can start MFA enrollment
+        // (confirming it flips mfaEnabled, and the NEXT login is challenged,
+        // closing the bootstrap window — see adminEnrollsAndCanLogInWithTotp).
+        mockMvc.perform(post("/api/v1/account/mfa/enroll").with(userJwt(admin)))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/account/mfa/status").with(userJwt(admin)))
+                .andExpect(jsonPath("$.canEnroll").value(true));
+    }
+
+    @Test
     void nonAdminCannotEnroll() throws Exception {
         mockMvc.perform(post("/api/v1/account/mfa/enroll").with(userJwt(plain)))
                 .andExpect(status().isForbidden());
