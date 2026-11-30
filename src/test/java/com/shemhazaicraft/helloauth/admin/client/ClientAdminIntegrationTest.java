@@ -1,6 +1,7 @@
 package com.shemhazaicraft.helloauth.admin.client;
 
 import com.shemhazaicraft.helloauth.admin.client.dto.ClientAdminResponse;
+import com.shemhazaicraft.helloauth.storage.ObjectStorageService;
 import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
@@ -13,6 +14,7 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import tools.jackson.databind.ObjectMapper;
@@ -21,6 +23,8 @@ import java.util.List;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -29,6 +33,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 class ClientAdminIntegrationTest {
+
+    // The suite covers the controller/service contract around logos
+    // (persistence, flags, redirects, rejection rules). The real object
+    // storage roundtrip lives on the dev MinIO and is exercised live;
+    // CI stays hermetic.
+    @MockitoBean
+    private ObjectStorageService objectStorage;
 
     private static final String TEST_CLIENT_ID = "e2e-test-client";
 
@@ -262,6 +273,11 @@ class ClientAdminIntegrationTest {
     @Order(7)
     void uploadLogoPersistsAndIsServedPublicly() throws Exception {
         byte[] pngMagic = new byte[]{(byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4};
+
+        // Presigning is a real-MinIO concern; return a URL with the same
+        // shape so the redirect contract is still asserted.
+        when(objectStorage.generateDownloadUrl(anyString()))
+                .thenAnswer(inv -> "http://storage.test/helloauth/" + inv.getArgument(0, String.class));
 
         mockMvc.perform(multipart("/api/v1/admin/clients/" + TEST_CLIENT_ID + "/logo")
                         .file(new MockMultipartFile("file", "logo.png", "image/png", pngMagic))

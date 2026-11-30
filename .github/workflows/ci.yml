@@ -25,6 +25,8 @@ jobs:
       # to the service container. Fresh DB: Flyway runs V1 from scratch.
       # The container trusts local connections, so no credential value
       # is needed (and CI yaml must not carry real secrets anyway).
+      # Object storage is stubbed in the only test that touches it
+      # (MinIO's public images left Docker Hub; hermetic CI by choice).
       SPRING_DATASOURCE_URL: jdbc:postgresql://localhost:5432/neo_authserver
       SPRING_DATASOURCE_USERNAME: postgres
     steps:
