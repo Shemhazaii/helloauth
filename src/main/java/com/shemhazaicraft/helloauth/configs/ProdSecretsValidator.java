@@ -47,6 +47,7 @@ public class ProdSecretsValidator {
 
     public ProdSecretsValidator(MfaProperties mfaProperties,
                                 StorageProperties storageProperties,
+                                WebAuthnProperties webAuthnProperties,
                                 Environment environment) {
         List<String> problems = new ArrayList<>();
 
@@ -77,6 +78,11 @@ public class ProdSecretsValidator {
         checkSecret(mfaProperties.cookieSecret(),
                 "helloauth.security.mfa.cookie-secret (HELLOAUTH_MFA_COOKIE_SECRET)",
                 32, problems);
+
+        // Passkeys are useless-but-silent without an RP id: every ceremony
+        // would fail in the browser. Refuse to start instead.
+        requireNonBlank(webAuthnProperties.rpId(),
+                "helloauth.webauthn.rp-id (HELLOAUTH_WEBAUTHN_RP_ID)", problems);
 
         if (mfaProperties.rememberDeviceEnabled()
                 && (mfaProperties.cookieName() == null

@@ -12,28 +12,44 @@ import com.shemhazaicraft.helloauth.audit.AuditService;
 import com.shemhazaicraft.helloauth.user.UserRepository;
 import com.shemhazaicraft.helloauth.security.LoginLockoutProperties;
 import com.shemhazaicraft.helloauth.security.LoginThrottleFilter;
+import com.shemhazaicraft.helloauth.webauthn.WebAuthnConfig;
+import com.shemhazaicraft.helloauth.configs.WebAuthnProperties;
+import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
 import org.springframework.security.authentication.DisabledException;
 import org.springframework.security.authentication.LockedException;
 import org.springframework.security.authentication.ProviderManager;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.core.context.SecurityContext;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.SavedRequestAwareAuthenticationSuccessHandler;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.authentication.WebAuthenticationDetailsSource;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.security.web.savedrequest.HttpSessionRequestCache;
+import org.springframework.security.web.savedrequest.SavedRequest;
+import org.springframework.security.web.webauthn.authentication.PublicKeyCredentialRequestOptionsFilter;
+import org.springframework.security.web.webauthn.authentication.HttpSessionPublicKeyCredentialRequestOptionsRepository;
+import org.springframework.security.web.webauthn.authentication.WebAuthnAuthenticationFilter;
+import org.springframework.security.web.webauthn.authentication.WebAuthnAuthenticationProvider;
+import org.springframework.security.web.webauthn.management.WebAuthnRelyingPartyOperations;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
@@ -41,7 +57,7 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import java.util.List;
 
 @Configuration
-@EnableConfigurationProperties({LoginLockoutProperties.class, AlertProperties.class, MfaProperties.class, CorsProperties.class})
+@EnableConfigurationProperties({LoginLockoutProperties.class, AlertProperties.class, MfaProperties.class, CorsProperties.class, WebAuthnProperties.class})
 public class SecurityConfig {
 
     /**
@@ -119,7 +135,9 @@ public class SecurityConfig {
             HttpSecurity http,
             LoginThrottleFilter loginThrottleFilter,
             MfaAuthenticationFilter mfaAuthenticationFilter,
-            MfaAwareAuthenticationSuccessHandler mfaSuccessHandler
+            MfaAwareAuthenticationSuccessHandler mfaSuccessHandler,
+            PublicKeyCredentialRequestOptionsFilter webAuthnOptionsFilter,
+            WebAuthnAuthenticationFilter webAuthnAuthenticationFilter
     ) throws Exception {
 
         CookieCsrfTokenRepository csrfRepository =
@@ -136,6 +154,11 @@ public class SecurityConfig {
                         authorize
                                 .requestMatchers("/login", "/mfa", "/api/csrf",
                                         "/api/v1/public/**", "/error",
+                                        // Passkey ceremony entry point: options
+                                        // are issued anonymously (usernameless
+                                        // login); the POST lands on
+                                        // /login/webauthn below.
+                                        "/webauthn/authenticate/options",
                                         // Probe endpoints: status only,
                                         // component details stay gated.
                                         "/actuator/health", "/actuator/health/**",
@@ -177,6 +200,16 @@ public class SecurityConfig {
                 .addFilterAfter(
                         mfaAuthenticationFilter,
                         UsernamePasswordAuthenticationFilter.class
+                )
+                // Passkey login: options issued over GET, assertion POSTed to
+                // /login/webauthn (the filter's default matcher).
+                .addFilterBefore(
+                        webAuthnOptionsFilter,
+                        UsernamePasswordAuthenticationFilter.class
+                )
+                .addFilterAfter(
+                        webAuthnAuthenticationFilter,
+                        UsernamePasswordAuthenticationFilter.class
                 );
 
         return http.build();
@@ -212,6 +245,75 @@ public class SecurityConfig {
         filter.setAuthenticationDetailsSource(
                 new org.springframework.security.web.authentication.WebAuthenticationDetailsSource());
         return filter;
+    }
+
+    @Bean
+    public PublicKeyCredentialRequestOptionsFilter webAuthnRequestOptionsFilter(
+            WebAuthnRelyingPartyOperations relyingPartyOperations
+    ) {
+        PublicKeyCredentialRequestOptionsFilter filter =
+                new PublicKeyCredentialRequestOptionsFilter(relyingPartyOperations);
+        // Default matcher is POST; the ceremony only needs an anonymous GET.
+        filter.setRequestMatcher(PathPatternRequestMatcher.withDefaults()
+                .matcher(HttpMethod.GET, "/webauthn/authenticate/options"));
+        filter.setRequestOptionsRepository(
+                new HttpSessionPublicKeyCredentialRequestOptionsRepository());
+        filter.setConverter(webAuthnJsonConverter());
+        return filter;
+    }
+
+    @Bean
+    public WebAuthnAuthenticationFilter webAuthnAuthenticationFilter(
+            WebAuthnRelyingPartyOperations relyingPartyOperations,
+            UserDetailsService userDetailsService,
+            @Value("${helloauth.web-home-url:/}") String webHomeUrl
+    ) {
+        // Same isolation as the MFA filter: passkey auth never shares the
+        // global provider manager.
+        ProviderManager webAuthnManager = new ProviderManager(
+                new WebAuthnAuthenticationProvider(relyingPartyOperations, userDetailsService));
+        WebAuthnAuthenticationFilter filter = new WebAuthnAuthenticationFilter();
+        filter.setAuthenticationManager(webAuthnManager);
+        filter.setRequestOptionsRepository(
+                new HttpSessionPublicKeyCredentialRequestOptionsRepository());
+        filter.setConverter(webAuthnJsonConverter());
+        HttpSessionSecurityContextRepository contextRepository =
+                new HttpSessionSecurityContextRepository();
+        filter.setSecurityContextRepository(contextRepository);
+        filter.setAuthenticationSuccessHandler((request, response, authentication) -> {
+            // Raw filter: AbstractAuthenticationProcessingFilter keeps
+            // requireExplicitSave=true, so persist the session ourselves.
+            if (request.getSession(false) != null) {
+                // Session was created by the anonymous options GET — rotate
+                // the id on login like the form-login filter does.
+                request.changeSessionId();
+            }
+            SecurityContext context = SecurityContextHolder.createEmptyContext();
+            context.setAuthentication(authentication);
+            contextRepository.saveContext(context, request, response);
+
+            String target = webHomeUrl;
+            SavedRequest savedRequest =
+                    new HttpSessionRequestCache().getRequest(request, response);
+            if (savedRequest != null) {
+                target = savedRequest.getRedirectUrl();
+            }
+            // JSON instead of a 302: the assertion POST arrives via fetch
+            // (JSON body), which cannot walk the cross-origin redirect chain
+            // natively — the browser does, using this target.
+            response.setStatus(HttpServletResponse.SC_OK);
+            response.setContentType("application/json");
+            response.getWriter().write("{\"redirect\":\""
+                    + target.replace("\\", "\\\\").replace("\"", "\\\"") + "\"}");
+        });
+        filter.setAuthenticationFailureHandler((request, response, exception) ->
+                response.sendRedirect("/login?error=passkey"));
+        filter.setAuthenticationDetailsSource(new WebAuthenticationDetailsSource());
+        return filter;
+    }
+
+    private static JacksonJsonHttpMessageConverter webAuthnJsonConverter() {
+        return new JacksonJsonHttpMessageConverter(WebAuthnConfig.webAuthnJsonMapper());
     }
 
     @Bean

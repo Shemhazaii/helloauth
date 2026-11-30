@@ -97,6 +97,14 @@ helloauth:
     # Comma-separated, e.g. https://app.example.com,https://admin.example.com
     allowed-origins: ${HELLOAUTH_CORS_ORIGINS:http://localhost:3000,http://localhost:3001}
 
+  webauthn:
+    # Registrable domain the browser binds passkeys to, e.g. example.com.
+    # Leave allowed-origins empty unless a ceremony page lives outside the
+    # CORS allowlist.
+    rp-id: ${HELLOAUTH_WEBAUTHN_RP_ID:}
+    rp-name: ${HELLOAUTH_WEBAUTHN_RP_NAME:HelloAuth}
+    allowed-origins: ${HELLOAUTH_WEBAUTHN_ORIGINS:}
+
   password-reset:
     ttl: PT30M
     max-requests-per-window: 3

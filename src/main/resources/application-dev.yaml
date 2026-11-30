@@ -75,6 +75,11 @@ helloauth:
       - http://localhost:3000
       - http://localhost:3001
       - http://localhost:3100
+  webauthn:
+    # WebAuthn binds credentials to a domain (no port): "localhost" covers
+    # every dev port, so one passkey works across web + account center.
+    rp-id: localhost
+    rp-name: HelloAuth (dev)
   mail:
     mode: outbox
     from: no-reply@helloauth.local

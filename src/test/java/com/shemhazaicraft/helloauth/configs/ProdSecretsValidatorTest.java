@@ -25,6 +25,10 @@ class ProdSecretsValidatorTest {
                 true, Duration.ofDays(30), "HELLOAUTH_MFA", secret, 5);
     }
 
+    private static WebAuthnProperties goodWebAuthn() {
+        return new WebAuthnProperties("example.com", "HelloAuth", java.util.List.of());
+    }
+
     private static MockEnvironment goodEnvironment() {
         MockEnvironment env = new MockEnvironment();
         env.setProperty("spring.datasource.username", "authserver");
@@ -42,7 +46,7 @@ class ProdSecretsValidatorTest {
     @Test
     void acceptsStrongSecrets() {
         assertThatCode(() -> new ProdSecretsValidator(
-                mfaWithCookieSecret(STRONG_SECRET), goodStorage(), goodEnvironment()))
+                mfaWithCookieSecret(STRONG_SECRET), goodStorage(), goodWebAuthn(), goodEnvironment()))
                 .doesNotThrowAnyException();
     }
 
@@ -53,7 +57,7 @@ class ProdSecretsValidatorTest {
         env.setProperty("helloauth.web-home-url", "");
 
         assertThatThrownBy(() -> new ProdSecretsValidator(
-                mfaWithCookieSecret(STRONG_SECRET), goodStorage(), env))
+                mfaWithCookieSecret(STRONG_SECRET), goodStorage(), goodWebAuthn(), env))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("spring.datasource.username")
                 .hasMessageContaining("unset environment variable")
@@ -67,7 +71,7 @@ class ProdSecretsValidatorTest {
                 RegisteredClientConfig.DEV_ACCOUNT_CLIENT_SECRET);
 
         assertThatThrownBy(() -> new ProdSecretsValidator(
-                mfaWithCookieSecret(STRONG_SECRET), goodStorage(), env))
+                mfaWithCookieSecret(STRONG_SECRET), goodStorage(), goodWebAuthn(), env))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("well-known development value");
     }
@@ -75,7 +79,7 @@ class ProdSecretsValidatorTest {
     @Test
     void rejectsMissingCookieSecret() {
         assertThatThrownBy(() -> new ProdSecretsValidator(
-                mfaWithCookieSecret(""), goodStorage(), goodEnvironment()))
+                mfaWithCookieSecret(""), goodStorage(), goodWebAuthn(), goodEnvironment()))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("cookie-secret");
     }
@@ -84,13 +88,13 @@ class ProdSecretsValidatorTest {
     void rejectsDevPlaceholderCookieSecret() {
         assertThatThrownBy(() -> new ProdSecretsValidator(
                 mfaWithCookieSecret("dev-mfa-cookie-secret-change-in-prod"),
-                goodStorage(), goodEnvironment()))
+                goodStorage(), goodWebAuthn(), goodEnvironment()))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("well-known development value");
 
         assertThatThrownBy(() -> new ProdSecretsValidator(
                 mfaWithCookieSecret("REPLACE_WITH_SECURE_RANDOM_VALUE"),
-                goodStorage(), goodEnvironment()))
+                goodStorage(), goodWebAuthn(), goodEnvironment()))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("well-known development value");
     }
@@ -98,7 +102,7 @@ class ProdSecretsValidatorTest {
     @Test
     void rejectsShortCookieSecret() {
         assertThatThrownBy(() -> new ProdSecretsValidator(
-                mfaWithCookieSecret("too-short"), goodStorage(), goodEnvironment()))
+                mfaWithCookieSecret("too-short"), goodStorage(), goodWebAuthn(), goodEnvironment()))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("at least 32 characters");
     }
@@ -107,11 +111,21 @@ class ProdSecretsValidatorTest {
     void rejectsBlankStorageConfig() {
         assertThatThrownBy(() -> new ProdSecretsValidator(
                 mfaWithCookieSecret(STRONG_SECRET),
-                new StorageProperties("", "", "", null), goodEnvironment()))
+                new StorageProperties("", "", "", null), goodWebAuthn(), goodEnvironment()))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("STORAGE_URL")
                 .hasMessageContaining("STORAGE_ACCESS_KEY")
                 .hasMessageContaining("STORAGE_SECRET_KEY")
                 .hasMessageContaining("STORAGE_BUCKET");
+    }
+
+    @Test
+    void rejectsMissingRpId() {
+        assertThatThrownBy(() -> new ProdSecretsValidator(
+                mfaWithCookieSecret(STRONG_SECRET), goodStorage(),
+                new WebAuthnProperties("", "HelloAuth", java.util.List.of()),
+                goodEnvironment()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("HELLOAUTH_WEBAUTHN_RP_ID");
     }
 }
