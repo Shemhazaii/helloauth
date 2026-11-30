@@ -64,6 +64,7 @@ public class PasswordResetToken {
 
     public enum Purpose {
         RESET,
-        INVITE
+        INVITE,
+        VERIFY
     }
 }

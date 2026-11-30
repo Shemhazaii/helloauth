@@ -46,6 +46,7 @@ helloauth:
     ttl: PT30M
     max-requests-per-window: 3
     window: PT1H
+    signup-ip-limit: 10
     web-base-url: http://localhost:3000
   security:
     login-lockout:

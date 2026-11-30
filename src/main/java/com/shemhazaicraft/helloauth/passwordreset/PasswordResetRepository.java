@@ -16,4 +16,10 @@ public interface PasswordResetRepository extends JpaRepository<PasswordResetToke
             PasswordResetToken.Purpose purpose,
             Instant after
     );
+
+    long countByRequestedIpAndPurposeAndCreatedAtAfter(
+            String requestedIp,
+            PasswordResetToken.Purpose purpose,
+            Instant after
+    );
 }

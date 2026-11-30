@@ -28,6 +28,8 @@ public class AuditService {
     public static final String PASSWORD_RESET_REQUESTED = "PASSWORD_RESET_REQUESTED";
     public static final String PASSWORD_RESET = "PASSWORD_RESET";
     public static final String USER_INVITED = "USER_INVITED";
+    public static final String USER_REGISTERED = "USER_REGISTERED";
+    public static final String EMAIL_VERIFIED = "EMAIL_VERIFIED";
     public static final String SESSION_REVOKED = "SESSION_REVOKED";
 
     // Admin actions

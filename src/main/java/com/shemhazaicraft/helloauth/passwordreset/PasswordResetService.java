@@ -126,10 +126,19 @@ public class PasswordResetService {
         );
     }
 
+    /**
+     * Public-signup variant: account stays disabled until the emailed
+     * VERIFY link is redeemed (see submitVerification).
+     */
+    @Transactional
+    public void issueVerificationEmail(User target) {
+        issueToken(target, PasswordResetToken.Purpose.VERIFY);
+    }
+
     @Transactional
     public void submitReset(String rawToken, String newPassword) {
         if (rawToken == null || rawToken.isBlank()) {
-            throw invalidLink();
+            throw invalidLink("Invalid or expired reset link");
         }
 
         PasswordResetToken token =
@@ -137,8 +146,11 @@ public class PasswordResetService {
 
         if (token == null
                 || token.getUsedAt() != null
-                || token.getExpiresAt().isBefore(Instant.now())) {
-            throw invalidLink();
+                || token.getExpiresAt().isBefore(Instant.now())
+                || token.getPurpose() == PasswordResetToken.Purpose.VERIFY) {
+            // VERIFY tokens only activate accounts; they must never double
+            // as password-set links.
+            throw invalidLink("Invalid or expired reset link");
         }
 
         if (newPassword == null
@@ -152,7 +164,7 @@ public class PasswordResetService {
         }
 
         User user = userRepository.findById(token.getUserId())
-                .orElseThrow(PasswordResetService::invalidLink);
+                .orElseThrow(() -> invalidLink("Invalid or expired reset link"));
 
         if (passwordEncoder.matches(newPassword, user.getPassword())) {
             throw new ResponseStatusException(
@@ -175,6 +187,51 @@ public class PasswordResetService {
                 user.getUsername(),
                 null,
                 "purpose=" + token.getPurpose() + "; sessions revoked"
+        );
+    }
+
+    /**
+     * Redeem a public-signup VERIFY link: flips the pending account to
+     * enabled. Idempotent for already-active accounts so a double-clicked
+     * mail link does not error out.
+     */
+    @Transactional
+    public void submitVerification(String rawToken) {
+        if (rawToken == null || rawToken.isBlank()) {
+            throw invalidLink("Invalid or expired verification link");
+        }
+
+        PasswordResetToken token =
+                passwordResetRepository.findByTokenHash(sha256Hex(rawToken));
+
+        if (token == null
+                || token.getPurpose() != PasswordResetToken.Purpose.VERIFY
+                || token.getUsedAt() != null
+                || token.getExpiresAt().isBefore(Instant.now())) {
+            throw invalidLink("Invalid or expired verification link");
+        }
+
+        User user = userRepository.findById(token.getUserId())
+                .orElseThrow(
+                        () -> invalidLink("Invalid or expired verification link")
+                );
+
+        token.setUsedAt(Instant.now());
+        passwordResetRepository.saveAndFlush(token);
+
+        boolean activated = false;
+        if (!user.isEnabled()) {
+            user.setEnabled(true);
+            userRepository.saveAndFlush(user);
+            activated = true;
+        }
+
+        auditService.record(
+                AuditService.EMAIL_VERIFIED,
+                AuditService.SUCCESS,
+                user.getUsername(),
+                null,
+                activated ? "account activated" : "already active"
         );
     }
 
@@ -215,7 +272,10 @@ public class PasswordResetService {
         token.setRequestedIp(auditService.currentIp());
         passwordResetRepository.saveAndFlush(token);
 
-        String link = properties.webBaseUrl() + "/reset-password?token=" + rawToken;
+        String path = purpose == PasswordResetToken.Purpose.VERIFY
+                ? "/verify-email?token="
+                : "/reset-password?token=";
+        String link = properties.webBaseUrl() + path + rawToken;
         long ttlMinutes = Math.max(1, properties.ttl().toMinutes());
 
         if (purpose == PasswordResetToken.Purpose.RESET) {
@@ -232,6 +292,23 @@ public class PasswordResetService {
 
                     If you did not request this, ignore the email — your
                     password stays unchanged.
+                    """.formatted(target.getUsername(), ttlMinutes, link)
+            );
+        } else if (purpose == PasswordResetToken.Purpose.VERIFY) {
+            mailer.send(
+                    target.getEmail(),
+                    "Confirm your HelloAuth account",
+                    """
+                    Hi %s,
+
+                    thanks for signing up for HelloAuth.
+
+                    Open this link to confirm your email and activate your
+                    account (valid for %d minutes):
+                    %s
+
+                    Until confirmed you cannot sign in. If you did not sign
+                    up, ignore this email — the account stays inactive.
                     """.formatted(target.getUsername(), ttlMinutes, link)
             );
         } else {
@@ -268,11 +345,8 @@ public class PasswordResetService {
                 username);
     }
 
-    private static ResponseStatusException invalidLink() {
-        return new ResponseStatusException(
-                HttpStatus.BAD_REQUEST,
-                "Invalid or expired reset link"
-        );
+    private static ResponseStatusException invalidLink(String message) {
+        return new ResponseStatusException(HttpStatus.BAD_REQUEST, message);
     }
 
     private static String maskEmail(String email) {

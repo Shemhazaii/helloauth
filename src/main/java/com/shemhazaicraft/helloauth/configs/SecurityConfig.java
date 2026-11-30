@@ -17,6 +17,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpMethod;
+import org.springframework.security.authentication.DisabledException;
 import org.springframework.security.authentication.LockedException;
 import org.springframework.security.authentication.ProviderManager;
 import org.springframework.security.config.Customizer;
@@ -149,13 +150,17 @@ public class SecurityConfig {
                                 // page (pending marker in the session) before
                                 // the session is considered authenticated.
                                 .successHandler(mfaSuccessHandler)
-                                // Locked accounts get their own error param so
-                                // the web login page can explain the lockout;
-                                // everything else keeps the generic ?error.
+                                // Locked accounts and unverified sign-ups get
+                                // their own error params so the web login page
+                                // can explain the state; everything else keeps
+                                // the generic ?error.
                                 .failureHandler((request, response, exception) ->
-                                        response.sendRedirect(exception instanceof LockedException
-                                                ? "/login?error=locked"
-                                                : "/login?error"))
+                                        response.sendRedirect(
+                                                exception instanceof LockedException
+                                                        ? "/login?error=locked"
+                                                        : exception instanceof DisabledException
+                                                        ? "/login?error=unverified"
+                                                        : "/login?error"))
                                 .permitAll()
                 )
                 .addFilterBefore(
