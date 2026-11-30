@@ -1,0 +1,38 @@
+name: CI
+on:
+  push:
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: neo_authserver
+          POSTGRES_USER: postgres
+          POSTGRES_HOST_AUTH_METHOD : trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      # Tests run on the dev profile; only the datasource is redirected
+      # to the service container. Fresh DB: Flyway runs V1 from scratch.
+      # The container trusts local connections, so no credential value
+      # is needed (and CI yaml must not carry real secrets anyway).
+      SPRING_DATASOURCE_URL: jdbc:postgresql://localhost:5432/neo_authserver
+      SPRING_DATASOURCE_USERNAME: postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 25
+          cache: maven
+      - name: mvnw verify
+        run: ./mvnw -B -q verify
