@@ -3,6 +3,7 @@ package com.shemhazaicraft.helloauth.configs;
 import com.shemhazaicraft.helloauth.storage.ProfilePictureUrlService;
 import com.shemhazaicraft.helloauth.user.User;
 import com.shemhazaicraft.helloauth.user.UserRepository;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
@@ -118,9 +119,12 @@ public class AuthorizationServerConfig {
     }
 
     @Bean
-    public AuthorizationServerSettings authorizationServerSettings() {
+    public AuthorizationServerSettings authorizationServerSettings(
+            @Value("${spring.security.oauth2.authorizationserver.issuer}") String issuer) {
+        // Issuer must track the deployment URL: a hardcoded value leaks a
+        // wrong iss claim into every token and breaks client validation.
         return AuthorizationServerSettings.builder()
-                .issuer("http://localhost:9000")
+                .issuer(issuer)
                 .build();
     }
 
