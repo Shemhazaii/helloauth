@@ -70,6 +70,11 @@ helloauth:
   web-login-url: http://localhost:3000/login
   web-mfa-url: http://localhost:3000/mfa
   web-home-url: http://localhost:3001
+  cors:
+    allowed-origins:
+      - http://localhost:3000
+      - http://localhost:3001
+      - http://localhost:3100
   mail:
     mode: outbox
     from: no-reply@helloauth.local

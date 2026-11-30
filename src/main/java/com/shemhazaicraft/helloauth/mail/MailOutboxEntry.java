@@ -19,9 +19,25 @@ import java.util.UUID;
 @Setter
 public class MailOutboxEntry {
 
+    public static final String STATUS_PENDING = "PENDING";
+    public static final String STATUS_SENT = "SENT";
+    public static final String STATUS_FAILED = "FAILED";
+
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
+
+    @Column(name = "status", nullable = false, length = 16)
+    private String status = STATUS_PENDING;
+
+    @Column(name = "attempts", nullable = false)
+    private int attempts = 0;
+
+    @Column(name = "next_retry_at")
+    private Instant nextRetryAt;
+
+    @Column(name = "last_error", columnDefinition = "text")
+    private String lastError;
 
     @Column(name = "recipient", nullable = false, length = 255)
     private String recipient;

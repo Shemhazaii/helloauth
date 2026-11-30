@@ -41,7 +41,7 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import java.util.List;
 
 @Configuration
-@EnableConfigurationProperties({LoginLockoutProperties.class, AlertProperties.class, MfaProperties.class})
+@EnableConfigurationProperties({LoginLockoutProperties.class, AlertProperties.class, MfaProperties.class, CorsProperties.class})
 public class SecurityConfig {
 
     /**
@@ -220,18 +220,12 @@ public class SecurityConfig {
     }
 
     @Bean
-    public CorsConfigurationSource corsConfigurationSource() {
+    public CorsConfigurationSource corsConfigurationSource(CorsProperties corsProperties) {
 
         CorsConfiguration configuration =
                 new CorsConfiguration();
 
-        configuration.setAllowedOrigins(
-                List.of(
-                        "http://localhost:3000",
-                        "http://localhost:3001",
-                        "http://localhost:3100"
-                )
-        );
+        configuration.setAllowedOrigins(corsProperties.allowedOrigins());
 
         configuration.setAllowedMethods(
                 List.of(

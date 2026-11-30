@@ -87,6 +87,15 @@ helloauth:
   mail:
     mode: ${HELLOAUTH_MAIL_MODE:smtp}
     from: ${HELLOAUTH_MAIL_FROM:no-reply@helloauth.local}
+    dispatch:
+      interval: PT5S
+      batch-size: 20
+      max-attempts: 5
+      backoff-base: PT30S
+
+  cors:
+    # Comma-separated, e.g. https://app.example.com,https://admin.example.com
+    allowed-origins: ${HELLOAUTH_CORS_ORIGINS:http://localhost:3000,http://localhost:3001}
 
   password-reset:
     ttl: PT30M
