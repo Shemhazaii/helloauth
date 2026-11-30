@@ -76,6 +76,9 @@ helloauth:
   web-mfa-url: ${HELLOAUTH_WEB_MFA_URL}
   web-home-url: ${HELLOAUTH_WEB_HOME_URL}
 
+  # First-party client origins; redirect URIs are healed to these.
+  account-center-url: ${HELLOAUTH_ACCOUNT_CENTER_URL:http://localhost:3001}
+
   clients:
     # First-party client secrets seeded at startup. Rotate through the
     # admin UI afterwards; the seed only runs when the row is absent.

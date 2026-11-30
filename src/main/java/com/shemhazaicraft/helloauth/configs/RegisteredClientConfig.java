@@ -37,17 +37,25 @@ public class RegisteredClientConfig {
     private final PasswordEncoder passwordEncoder;
     private final String accountClientSecret;
     private final String openWebUiClientSecret;
+    private final String webBaseUrl;
+    private final String accountCenterUrl;
 
     public RegisteredClientConfig(
             PasswordEncoder passwordEncoder,
             @Value("${helloauth.clients.account-center.client-secret:" + DEV_ACCOUNT_CLIENT_SECRET + "}")
             String accountClientSecret,
             @Value("${helloauth.clients.open-webui.client-secret:" + DEV_OPENWEBUI_CLIENT_SECRET + "}")
-            String openWebUiClientSecret
+            String openWebUiClientSecret,
+            @Value("${helloauth.web-base-url:http://localhost:3000}")
+            String webBaseUrl,
+            @Value("${helloauth.account-center-url:http://localhost:3001}")
+            String accountCenterUrl
     ) {
         this.passwordEncoder = passwordEncoder;
         this.accountClientSecret = accountClientSecret;
         this.openWebUiClientSecret = openWebUiClientSecret;
+        this.webBaseUrl = webBaseUrl;
+        this.accountCenterUrl = accountCenterUrl;
     }
 
     @Bean
@@ -71,8 +79,54 @@ public class RegisteredClientConfig {
         createPostman(repository);
 
         healSessionPolicy(repository);
+        healFirstPartyRedirectUris(repository);
 
         return repository;
+    }
+
+    /**
+     * Seed redirects are localhost-only; deployments must also be able to
+     * receive callbacks on their own origin. Idempotent: appends only.
+     */
+    private void healFirstPartyRedirectUris(
+            RegisteredClientRepository repository
+    ) {
+        ensureFirstPartyUri(repository, "hello-auth-nextjs",
+                webBaseUrl + "/auth/callback", null);
+        ensureFirstPartyUri(repository, "helloauth-account",
+                accountCenterUrl + "/api/auth/callback/helloauth", accountCenterUrl);
+    }
+
+    private void ensureFirstPartyUri(
+            RegisteredClientRepository repository,
+            String clientId,
+            String redirectUri,
+            String postLogoutUri
+    ) {
+        RegisteredClient existing = repository.findByClientId(clientId);
+        if (existing == null) {
+            return;
+        }
+        boolean addRedirect = !existing.getRedirectUris().contains(redirectUri);
+        boolean addLogout = postLogoutUri != null
+                && !existing.getPostLogoutRedirectUris().contains(postLogoutUri);
+        if (!addRedirect && !addLogout) {
+            return;
+        }
+        repository.save(
+                RegisteredClient.from(existing)
+                        .redirectUris(uris -> {
+                            if (addRedirect) {
+                                uris.add(redirectUri);
+                            }
+                        })
+                        .postLogoutRedirectUris(uris -> {
+                            if (addLogout) {
+                                uris.add(postLogoutUri);
+                            }
+                        })
+                        .build()
+        );
     }
 
     /**
