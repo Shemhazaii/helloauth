@@ -56,7 +56,7 @@ helloauth:
       ip-window: 10m
     mfa:
       enabled: true
-      enforce-role: ROLE_ADMIN
+      enforce-role: ""            # blank = every user may enroll
       code-length: 6
       time-step: 30
       allowed-past-steps: 1
