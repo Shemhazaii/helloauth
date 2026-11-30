@@ -247,7 +247,7 @@ public class PasswordResetService {
             return byUsername;
         }
 
-        return userRepository.findByEmail(trimmed);
+        return userRepository.findByEmail(trimmed.toLowerCase(java.util.Locale.ROOT));
     }
 
     private boolean overBudget(UUID userId, PasswordResetToken.Purpose purpose) {

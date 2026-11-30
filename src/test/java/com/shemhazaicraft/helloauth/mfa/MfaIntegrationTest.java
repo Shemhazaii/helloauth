@@ -16,6 +16,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpSession;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
@@ -34,6 +35,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest
 @AutoConfigureMockMvc
+// Pinned, not dev-yaml-derived: the redirect target after a no-saved-request
+// MFA pass is whatever web-home-url is (dev currently points at :3001), and
+// the role gate under test only exists when enforce-role is set (dev leaves
+// it blank). Pinning keeps the assertions meaningful regardless of dev drift.
+@TestPropertySource(properties = {
+        "helloauth.web-home-url=/",
+        "helloauth.security.mfa.enforce-role=ADMIN"
+})
 class MfaIntegrationTest {
 
     private static final String RUN_TAG = "e2e-mfa-" + (System.nanoTime() % 1000000);

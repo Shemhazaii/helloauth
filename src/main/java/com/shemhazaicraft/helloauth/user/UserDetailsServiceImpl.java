@@ -15,32 +15,43 @@ public class UserDetailsServiceImpl implements UserDetailsService {
     private final UserRepository userRepository;
     private final LoginLockoutService loginLockoutService;
     private final AuditService auditService;
+    private final LoginIdentifierResolver loginIdentifierResolver;
 
     public UserDetailsServiceImpl(
             UserRepository userRepository,
             LoginLockoutService loginLockoutService,
-            AuditService auditService
+            AuditService auditService,
+            LoginIdentifierResolver loginIdentifierResolver
     ) {
         this.userRepository = userRepository;
         this.loginLockoutService = loginLockoutService;
         this.auditService = auditService;
+        this.loginIdentifierResolver = loginIdentifierResolver;
     }
 
     @Override
     @NonNull
-    public UserDetails loadUserByUsername(@NonNull String username)
+    public UserDetails loadUserByUsername(@NonNull String identifier)
             throws UsernameNotFoundException {
 
-        // Evaluated before the lookup so locked-vs-unknown usernames behave
-        // identically (no existence leak). The lock is surfaced via
-        // accountLocked() rather than by throwing here: DaoAuthenticationProvider
-        // wraps foreign exceptions into InternalAuthenticationServiceException,
-        // which would bypass failure handling and auditing. Its
-        // preAuthenticationChecks reject a locked principal before the
-        // password is ever compared.
-        boolean locked = loginLockoutService.isLocked(username);
+        // The submitted identifier may be a username or an email, per the
+        // admin-configurable login policy; the resolver is the single place
+        // that decides which forms are accepted.
+        User user = loginIdentifierResolver.resolveForLogin(identifier).orElse(null);
 
-        User user = userRepository.findByUsername(username).orElse(null);
+        // Lockout state and audit subjects are always keyed on the canonical
+        // username, so an email-addressed attempt counts against the same
+        // per-account budget as a username-addressed one.
+        String canonical = user != null
+                ? user.getUsername()
+                : loginIdentifierResolver.canonicalUsername(identifier);
+
+        // The lock is surfaced via accountLocked() rather than by throwing
+        // here: DaoAuthenticationProvider wraps foreign exceptions into
+        // InternalAuthenticationServiceException, which would bypass failure
+        // handling and auditing. Its preAuthenticationChecks reject a locked
+        // principal before the password is ever compared.
+        boolean locked = loginLockoutService.isLocked(canonical);
 
         if (user == null) {
             if (locked) {
@@ -48,19 +59,19 @@ public class UserDetailsServiceImpl implements UserDetailsService {
                 auditService.record(
                         AuditService.USER_LOCKED,
                         AuditService.FAILURE,
-                        username,
+                        canonical,
                         null,
                         "Login attempt on locked account (user not found)"
                 );
                 return org.springframework.security.core.userdetails.User
-                        .withUsername(username)
+                        .withUsername(canonical)
                         .password("{noop}locked-account")
                         .accountLocked(true)
                         .authorities("ROLE_NONE")
                         .build();
             }
             throw new UsernameNotFoundException(
-                    "User not found: " + username
+                    "User not found: " + identifier
             );
         }
 
@@ -75,7 +86,7 @@ public class UserDetailsServiceImpl implements UserDetailsService {
             auditService.record(
                     AuditService.USER_LOCKED,
                     AuditService.FAILURE,
-                    username,
+                    canonical,
                     null,
                     "Login attempt on locked account"
             );

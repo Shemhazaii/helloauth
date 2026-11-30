@@ -38,6 +38,7 @@ public class AuditService {
     public static final String CLIENT_CREATED = "CLIENT_CREATED";
     public static final String CLIENT_UPDATED = "CLIENT_UPDATED";
     public static final String CLIENT_DELETED = "CLIENT_DELETED";
+    public static final String SETTING_UPDATED = "SETTING_UPDATED";
 
     // Alert triggers
     public static final String USER_LOCKED = "USER_LOCKED";

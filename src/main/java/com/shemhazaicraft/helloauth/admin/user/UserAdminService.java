@@ -178,7 +178,12 @@ public class UserAdminService {
             );
         }
 
-        if (userRepository.existsByEmail(request.email())) {
+        // Stored lowercase so email login/reset lookups always match.
+        String email = request.email() == null
+                ? null
+                : request.email().trim().toLowerCase(java.util.Locale.ROOT);
+
+        if (userRepository.existsByEmail(email)) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
                     "Email already exists"
@@ -201,7 +206,7 @@ public class UserAdminService {
 
         User user = new User();
         user.setUsername(request.username());
-        user.setEmail(request.email());
+        user.setEmail(email);
         // Invite flow: the placeholder is random and never shared; the user
         // picks the real password through the emailed set-password link.
         user.setPassword(passwordEncoder.encode(

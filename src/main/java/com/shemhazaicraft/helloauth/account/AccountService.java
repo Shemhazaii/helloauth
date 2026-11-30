@@ -48,7 +48,12 @@ public class AccountService {
 
     @Transactional
     public AccountProfileResponse updateProfile(User user, UpdateAccountProfileRequest request) {
-        String email = request.email() == null ? null : request.email().trim();
+        // Emails are stored lowercase (registration does the same): every
+        // email-keyed login/lookup lowercases the input, so a mixed-case
+        // write here would create an address that can never log in.
+        String email = request.email() == null
+                ? null
+                : request.email().trim().toLowerCase(java.util.Locale.ROOT);
 
         if (email == null || email.isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Email is required");

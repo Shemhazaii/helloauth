@@ -6,6 +6,7 @@ import org.springframework.context.event.EventListener;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.authentication.event.AbstractAuthenticationFailureEvent;
 import org.springframework.security.authentication.event.AuthenticationSuccessEvent;
+import com.shemhazaicraft.helloauth.user.LoginIdentifierResolver;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2ClientAuthenticationToken;
 import org.springframework.stereotype.Component;
@@ -25,9 +26,14 @@ public class AuthenticationAuditListener {
             LoggerFactory.getLogger(AuthenticationAuditListener.class);
 
     private final AuditService auditService;
+    private final LoginIdentifierResolver loginIdentifierResolver;
 
-    public AuthenticationAuditListener(AuditService auditService) {
+    public AuthenticationAuditListener(
+            AuditService auditService,
+            LoginIdentifierResolver loginIdentifierResolver
+    ) {
         this.auditService = auditService;
+        this.loginIdentifierResolver = loginIdentifierResolver;
     }
 
     @EventListener
@@ -68,12 +74,22 @@ public class AuthenticationAuditListener {
             log.debug("auth failure: {} for {}", detail, auth.getName());
         }
 
+        // Failure events carry the RAW form input as the principal name.
+        // LOGIN_FAILURE rows feed the lockout window and admin burst
+        // alerts, so they must be keyed on the canonical username — an
+        // email-addressed failure would otherwise sit in its own bucket
+        // and split the per-account failure budget across identifier
+        // variants (and silently dodge findByUsername(subject) checks).
+        String subject = isClientAuth
+                ? auth.getName()
+                : loginIdentifierResolver.canonicalUsername(auth.getName());
+
         auditService.record(
                 isClientAuth
                         ? AuditService.CLIENT_AUTH_FAILURE
                         : AuditService.LOGIN_FAILURE,
                 AuditService.FAILURE,
-                auth.getName(),
+                subject,
                 isClientAuth ? auth.getName() : null,
                 detail
         );
