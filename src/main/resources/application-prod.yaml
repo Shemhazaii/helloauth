@@ -43,10 +43,9 @@ server:
   port: ${SERVER_PORT:9000}
 
 management:
-  # Probes live on their own port: the auth-server filter chain never
-  # sees them, so k8s/container probes need no credentials.
-  server:
-    port: ${MANAGEMENT_PORT:9001}
+  # Same as dev: health probes live on the app port (Boot 4 applies the
+  # app's security chains to any separate management port as well).
+  # Status is public; component details need an authenticated caller.
   endpoints:
     web:
       exposure:

@@ -136,6 +136,9 @@ public class SecurityConfig {
                         authorize
                                 .requestMatchers("/login", "/mfa", "/api/csrf",
                                         "/api/v1/public/**", "/error",
+                                        // Probe endpoints: status only,
+                                        // component details stay gated.
+                                        "/actuator/health", "/actuator/health/**",
                                         // OpenAPI surface (disabled entirely in
                                         // prod unless DOCS_ENABLED=true).
                                         "/api-docs/**", "/swagger-ui/**", "/swagger-ui.html")

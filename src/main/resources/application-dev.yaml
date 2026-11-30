@@ -39,10 +39,11 @@ server:
   port: 9000
 
 management:
-  # Probes live on their own port: the auth-server filter chain never
-  # sees them, so k8s/container probes need no credentials.
-  server:
-    port: 9001
+  # NOTE: a separate management.server.port is not usable here — Boot 4
+  # applies the app's Spring Security chains to the management context
+  # too, so probes would 302 to the login page. Health is therefore on
+  # the app port: status is public, details only for authenticated
+  # callers (show-details: when-authorized).
   endpoints:
     web:
       exposure:
