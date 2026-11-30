@@ -2,6 +2,7 @@ package com.shemhazaicraft.helloauth.security;
 
 import com.shemhazaicraft.helloauth.audit.AuditLogRepository;
 import com.shemhazaicraft.helloauth.audit.AuditService;
+import com.shemhazaicraft.helloauth.user.UserRepository;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
@@ -20,14 +21,20 @@ public class LoginLockoutService {
     public static final String LOCKED_DETAIL = "LockedException";
 
     private final AuditLogRepository auditLogRepository;
+    private final UserRepository userRepository;
     private final LoginLockoutProperties properties;
+    private final AuditService auditService;
 
     public LoginLockoutService(
             AuditLogRepository auditLogRepository,
-            LoginLockoutProperties properties
+            UserRepository userRepository,
+            LoginLockoutProperties properties,
+            AuditService auditService
     ) {
         this.auditLogRepository = auditLogRepository;
+        this.userRepository = userRepository;
         this.properties = properties;
+        this.auditService = auditService;
     }
 
     public boolean isLocked(String username) {
@@ -35,9 +42,29 @@ public class LoginLockoutService {
             return false;
         }
         Instant since = Instant.now().minus(properties.window());
-        return auditLogRepository.countByEventTypeAndDetailNotAndSubjectAndOccurredAtAfter(
-                AuditService.LOGIN_FAILURE, LOCKED_DETAIL, username, since)
-                >= properties.maxAttempts();
+        long failures = auditLogRepository.countByEventTypeAndDetailNotAndSubjectAndOccurredAtAfter(
+                AuditService.LOGIN_FAILURE, LOCKED_DETAIL, username, since);
+        boolean locked = failures >= properties.maxAttempts();
+
+        // Fire admin burst alert once per lock event (when failures cross threshold)
+        if (locked && failures == properties.maxAttempts()) {
+            // Check if user has ROLE_ADMIN
+            userRepository.findByUsername(username).ifPresent(user -> {
+                boolean isAdmin = user.getRoles().stream()
+                        .anyMatch(r -> "ADMIN".equals(r.getName()));
+                if (isAdmin) {
+                    auditService.record(
+                            AuditService.ADMIN_LOGIN_FAILURE_BURST,
+                            AuditService.FAILURE,
+                            username,
+                            null,
+                            "Admin login failure threshold reached (" + failures + " failures in " + properties.window() + ")"
+                    );
+                }
+            });
+        }
+
+        return locked;
     }
 
     public boolean isIpThrottled(String ip) {

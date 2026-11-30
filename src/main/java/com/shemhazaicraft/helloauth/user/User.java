@@ -62,6 +62,16 @@ public class User {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
+    // MFA (TOTP)
+    @Column(name = "mfa_enabled", nullable = false)
+    private boolean mfaEnabled = false;
+
+    @Column(name = "mfa_secret", length = 64)
+    private String mfaSecret;
+
+    @Column(name = "mfa_recovery_codes", columnDefinition = "text")
+    private String mfaRecoveryCodes; // JSON array of hashed recovery codes
+
     public User() {
     }
 

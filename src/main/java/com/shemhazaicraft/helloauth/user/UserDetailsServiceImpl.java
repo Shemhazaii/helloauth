@@ -1,5 +1,6 @@
 package com.shemhazaicraft.helloauth.user;
 
+import com.shemhazaicraft.helloauth.audit.AuditService;
 import com.shemhazaicraft.helloauth.security.LoginLockoutService;
 import org.jspecify.annotations.NonNull;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -13,13 +14,16 @@ public class UserDetailsServiceImpl implements UserDetailsService {
 
     private final UserRepository userRepository;
     private final LoginLockoutService loginLockoutService;
+    private final AuditService auditService;
 
     public UserDetailsServiceImpl(
             UserRepository userRepository,
-            LoginLockoutService loginLockoutService
+            LoginLockoutService loginLockoutService,
+            AuditService auditService
     ) {
         this.userRepository = userRepository;
         this.loginLockoutService = loginLockoutService;
+        this.auditService = auditService;
     }
 
     @Override
@@ -41,6 +45,13 @@ public class UserDetailsServiceImpl implements UserDetailsService {
         if (user == null) {
             if (locked) {
                 // Dummy principal: the only outcome is LockedException.
+                auditService.record(
+                        AuditService.USER_LOCKED,
+                        AuditService.FAILURE,
+                        username,
+                        null,
+                        "Login attempt on locked account (user not found)"
+                );
                 return org.springframework.security.core.userdetails.User
                         .withUsername(username)
                         .password("{noop}locked-account")
@@ -59,6 +70,16 @@ public class UserDetailsServiceImpl implements UserDetailsService {
                         "ROLE_" + role.getName()
                 ))
                 .toList();
+
+        if (locked) {
+            auditService.record(
+                    AuditService.USER_LOCKED,
+                    AuditService.FAILURE,
+                    username,
+                    null,
+                    "Login attempt on locked account"
+            );
+        }
 
         return org.springframework.security.core.userdetails.User
                 .withUsername(user.getUsername())

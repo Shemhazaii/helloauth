@@ -38,6 +38,7 @@ storage:
 helloauth:
   public-base-url: http://localhost:9000
   web-login-url: http://localhost:3000/login
+  web-mfa-url: http://localhost:3000/mfa
   mail:
     mode: outbox
     from: no-reply@helloauth.local
@@ -53,3 +54,22 @@ helloauth:
       window: 15m
       ip-max-attempts: 30
       ip-window: 10m
+    mfa:
+      enabled: true
+      enforce-role: ROLE_ADMIN
+      code-length: 6
+      time-step: 30
+      allowed-past-steps: 1
+      allowed-future-steps: 1
+      recovery-code-count: 8
+      recovery-code-length: 16
+      remember-device-enabled: true
+      remember-device-ttl: 30d
+      cookie-name: HELLOAUTH_MFA_DEV
+      cookie-secret: dev-mfa-cookie-secret-change-in-prod
+      max-code-attempts: 5
+  alerts:
+    enabled: true
+    admin-emails: ["admin@helloauth.local"]
+    webhook-url: ""
+    cooldown-per-rule: 15m

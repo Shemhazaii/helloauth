@@ -1,6 +1,15 @@
 
 package com.shemhazaicraft.helloauth.configs;
 
+import com.shemhazaicraft.helloauth.configs.AlertProperties;
+import com.shemhazaicraft.helloauth.configs.MfaProperties;
+import com.shemhazaicraft.helloauth.mfa.MfaAuthenticationFilter;
+import com.shemhazaicraft.helloauth.mfa.MfaAuthenticationProvider;
+import com.shemhazaicraft.helloauth.mfa.MfaAwareAuthenticationSuccessHandler;
+import com.shemhazaicraft.helloauth.mfa.MfaService;
+import com.shemhazaicraft.helloauth.mfa.TrustedDeviceCookieService;
+import com.shemhazaicraft.helloauth.audit.AuditService;
+import com.shemhazaicraft.helloauth.user.UserRepository;
 import com.shemhazaicraft.helloauth.security.LoginLockoutProperties;
 import com.shemhazaicraft.helloauth.security.LoginThrottleFilter;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -9,6 +18,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.LockedException;
+import org.springframework.security.authentication.ProviderManager;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -18,7 +28,9 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.SavedRequestAwareAuthenticationSuccessHandler;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
@@ -27,7 +39,7 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import java.util.List;
 
 @Configuration
-@EnableConfigurationProperties(LoginLockoutProperties.class)
+@EnableConfigurationProperties({LoginLockoutProperties.class, AlertProperties.class, MfaProperties.class})
 public class SecurityConfig {
 
     /**
@@ -103,7 +115,9 @@ public class SecurityConfig {
     @Order(4)
     public SecurityFilterChain defaultSecurityFilterChain(
             HttpSecurity http,
-            LoginThrottleFilter loginThrottleFilter
+            LoginThrottleFilter loginThrottleFilter,
+            MfaAuthenticationFilter mfaAuthenticationFilter,
+            MfaAwareAuthenticationSuccessHandler mfaSuccessHandler
     ) throws Exception {
 
         CookieCsrfTokenRepository csrfRepository =
@@ -111,9 +125,14 @@ public class SecurityConfig {
 
         http
                 .cors(Customizer.withDefaults())
+                // Deterministic session-backed context storage: the MFA
+                // success handler clears it to downgrade a password-only
+                // session to "pending challenge".
+                .securityContext(sc ->
+                        sc.securityContextRepository(new HttpSessionSecurityContextRepository()))
                 .authorizeHttpRequests(authorize ->
                         authorize
-                                .requestMatchers("/login", "/api/csrf",
+                                .requestMatchers("/login", "/mfa", "/api/csrf",
                                         "/api/v1/public/**", "/error")
                                 .permitAll()
                                 .anyRequest()
@@ -126,6 +145,10 @@ public class SecurityConfig {
                         form
                                 .loginPage("/login")
                                 .loginProcessingUrl("/login")
+                                // Enrolled users are bounced to the web /mfa
+                                // page (pending marker in the session) before
+                                // the session is considered authenticated.
+                                .successHandler(mfaSuccessHandler)
                                 // Locked accounts get their own error param so
                                 // the web login page can explain the lockout;
                                 // everything else keeps the generic ?error.
@@ -138,9 +161,40 @@ public class SecurityConfig {
                 .addFilterBefore(
                         loginThrottleFilter,
                         UsernamePasswordAuthenticationFilter.class
+                )
+                .addFilterAfter(
+                        mfaAuthenticationFilter,
+                        UsernamePasswordAuthenticationFilter.class
                 );
 
         return http.build();
+    }
+
+    @Bean
+    public MfaAuthenticationFilter mfaAuthenticationFilter(
+            UserRepository userRepository,
+            MfaService mfaService,
+            MfaProperties mfaProperties,
+            AuditService auditService,
+            TrustedDeviceCookieService trustedCookies
+    ) {
+        // Dedicated ProviderManager: keeping MfaAuthenticationProvider out of
+        // the global one so form login's dao auth stays intact.
+        ProviderManager mfaManager =
+                new ProviderManager(new MfaAuthenticationProvider(userRepository, mfaService));
+        MfaAuthenticationFilter filter = new MfaAuthenticationFilter(
+                mfaManager, mfaProperties, auditService, trustedCookies);
+        // Raw-registered filters get no shared-object wiring: set the pieces
+        // the configurer would normally provide.
+        filter.setSecurityContextRepository(new HttpSessionSecurityContextRepository());
+        filter.setAuthenticationSuccessHandler(
+                new SavedRequestAwareAuthenticationSuccessHandler());
+        // Required: SAS reads WebAuthenticationDetails (session id + auth time)
+        // from the Authentication when minting tokens; null details blow up
+        // the token generator ("authenticationTime cannot be null").
+        filter.setAuthenticationDetailsSource(
+                new org.springframework.security.web.authentication.WebAuthenticationDetailsSource());
+        return filter;
     }
 
     @Bean

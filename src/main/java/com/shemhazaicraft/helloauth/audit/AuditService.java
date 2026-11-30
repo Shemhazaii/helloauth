@@ -1,5 +1,6 @@
 package com.shemhazaicraft.helloauth.audit;
 
+import com.shemhazaicraft.helloauth.alerts.AlertService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
@@ -36,15 +37,29 @@ public class AuditService {
     public static final String CLIENT_UPDATED = "CLIENT_UPDATED";
     public static final String CLIENT_DELETED = "CLIENT_DELETED";
 
+    // Alert triggers
+    public static final String USER_LOCKED = "USER_LOCKED";
+    public static final String ADMIN_LOGIN_FAILURE_BURST = "ADMIN_LOGIN_FAILURE_BURST";
+
+    // MFA lifecycle
+    public static final String MFA_ENROLLED = "MFA_ENROLLED";
+    public static final String MFA_DISABLED = "MFA_DISABLED";
+    public static final String MFA_RECOVERY_REGENERATED = "MFA_RECOVERY_REGENERATED";
+    public static final String MFA_FAILURE = "MFA_FAILURE";
+    public static final String MFA_RECOVERY_USED = "MFA_RECOVERY_USED";
+    public static final String MFA_SKIPPED_TRUSTED = "MFA_SKIPPED_TRUSTED";
+
     public static final String SUCCESS = "SUCCESS";
     public static final String FAILURE = "FAILURE";
 
     private static final int DETAIL_MAX = 1000;
 
     private final AuditLogRepository auditLogRepository;
+    private final AlertService alertService;
 
-    public AuditService(AuditLogRepository auditLogRepository) {
+    public AuditService(AuditLogRepository auditLogRepository, AlertService alertService) {
         this.auditLogRepository = auditLogRepository;
+        this.alertService = alertService;
     }
 
     public void record(
@@ -78,6 +93,7 @@ public class AuditService {
             entry.setUserAgent(truncate(currentAgent(), 300));
             entry.setDetail(truncate(detail, DETAIL_MAX));
             auditLogRepository.save(entry);
+            alertService.onAuditEvent(entry);
         } catch (RuntimeException ex) {
             // Auditing is best-effort; a broken audit write must not fail login/admin flows.
             System.err.println("audit write failed for " + eventType + ": " + ex.getMessage());

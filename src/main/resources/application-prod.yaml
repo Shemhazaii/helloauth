@@ -17,3 +17,25 @@ spring:
 
 server:
   port: 9000
+
+helloauth:
+  alerts:
+    enabled: false
+    admin-emails: []
+    webhook-url: ""
+    cooldown-per-rule: 15m
+  security:
+    mfa:
+      enabled: false
+      enforce-role: ROLE_ADMIN
+      code-length: 6
+      time-step: 30
+      allowed-past-steps: 1
+      allowed-future-steps: 1
+      recovery-code-count: 8
+      recovery-code-length: 16
+      remember-device-enabled: true
+      remember-device-ttl: 30d
+      cookie-name: HELLOAUTH_MFA_DEV
+      cookie-secret: "REPLACE_WITH_SECURE_RANDOM_VALUE"
+      max-code-attempts: 5

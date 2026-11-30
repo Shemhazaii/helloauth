@@ -1,0 +1,289 @@
+package com.shemhazaicraft.helloauth.mfa;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.shemhazaicraft.helloauth.configs.MfaProperties;
+import com.shemhazaicraft.helloauth.user.Role;
+import com.shemhazaicraft.helloauth.user.RoleRepository;
+import com.shemhazaicraft.helloauth.user.User;
+import com.shemhazaicraft.helloauth.user.UserRepository;
+import jakarta.servlet.http.Cookie;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpSession;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+class MfaIntegrationTest {
+
+    private static final String RUN_TAG = "e2e-mfa-" + (System.nanoTime() % 1000000);
+    private static final String RAW_PASSWORD = "Test-Pass-123";
+
+    @Autowired private MockMvc mockMvc;
+    private final ObjectMapper objectMapper = new ObjectMapper();
+    @Autowired private MfaService mfaService;
+    @Autowired private MfaProperties mfaProperties;
+    @Autowired private UserRepository userRepository;
+    @Autowired private RoleRepository roleRepository;
+    @Autowired private org.springframework.security.crypto.password.PasswordEncoder passwordEncoder;
+    @Autowired private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
+
+    private User admin;
+    private User plain;
+    private final List<String> createdUsernames = new ArrayList<>();
+
+    private RequestPostProcessor userJwt(User user) {
+        return jwt().jwt(jwt -> jwt.claim("sub", user.getId().toString()));
+    }
+
+    @BeforeEach
+    void seedUsers() {
+        admin = ensureUser(RUN_TAG + "-admin", true);
+        plain = ensureUser(RUN_TAG + "-user", false);
+    }
+
+    @AfterEach
+    void cleanup() {
+        createdUsernames.forEach(name ->
+                userRepository.findByUsername(name)
+                        .ifPresent(userRepository::delete));
+        jdbcTemplate.update(
+                "delete from audit_log where subject like ?", RUN_TAG + "%");
+    }
+
+    @Test
+    void adminEnrollsAndCanLogInWithTotp() throws Exception {
+        // Status before enrollment
+        mockMvc.perform(get("/api/v1/account/mfa/status").with(userJwt(admin)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.enabled").value(false))
+                .andExpect(jsonPath("$.canEnroll").value(true));
+
+        // Start enrollment: secret + QR come back
+        MvcResult enroll = mockMvc.perform(
+                        post("/api/v1/account/mfa/enroll").with(userJwt(admin)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.secret").isNotEmpty())
+                .andExpect(jsonPath("$.otpauthUri").exists())
+                .andReturn();
+        String secret = objectMapper.readTree(enroll.getResponse().getContentAsString())
+                .get("secret").asText();
+        assertThat(enroll.getResponse().getContentAsString())
+                .doesNotContain("\"qrDataUri\":\"\"");
+
+        // Confirm with a wrong code: rejected
+        mockMvc.perform(post("/api/v1/account/mfa/enroll/confirm")
+                        .with(userJwt(admin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"code\":\"000000\"}"))
+                .andExpect(status().isBadRequest());
+
+        // Confirm with the live TOTP code: recovery codes returned once
+        String code = mfaService.currentCode(secret);
+        MvcResult confirm = mockMvc.perform(
+                        post("/api/v1/account/mfa/enroll/confirm")
+                                .with(userJwt(admin))
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"code\":\"" + code + "\"}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode codes = objectMapper.readTree(confirm.getResponse().getContentAsString())
+                .get("codes");
+        assertThat(codes.size()).isEqualTo(mfaProperties.recoveryCodeCount());
+
+        mockMvc.perform(get("/api/v1/account/mfa/status").with(userJwt(admin)))
+                .andExpect(jsonPath("$.enabled").value(true));
+
+        // Step 1: password passes, session downgrades to pending challenge
+        MockHttpSession session = new MockHttpSession();
+        mockMvc.perform(post("/login")
+                        .session(session)
+                        .with(csrf())
+                        .param("username", admin.getUsername())
+                        .param("password", "Test-Pass-123"))
+                .andExpect(redirectedUrl("http://localhost:3000/mfa"));
+        assertThat(session.getAttribute(MfaAuthenticationFilter.PENDING_ATTR)).isNotNull();
+        assertThat(session.getAttribute("SPRING_SECURITY_CONTEXT")).isNull();
+
+        // Wrong code: bounced back, MFA_FAILURE audited
+        mockMvc.perform(post("/mfa")
+                        .session(session)
+                        .with(csrf())
+                        .param("code", "111111"))
+                .andExpect(redirectedUrl("/mfa?error=invalid"));
+        assertThat(countAudit("MFA_FAILURE", admin.getUsername())).isGreaterThanOrEqualTo(1);
+
+        // Live code: authenticated, pending cleared
+        mockMvc.perform(post("/mfa")
+                        .session(session)
+                        .with(csrf())
+                        .param("code", mfaService.currentCode(secret))
+                        .param("remember", "on"))
+                .andExpect(redirectedUrl("/"));
+        assertThat(session.getAttribute(MfaAuthenticationFilter.PENDING_ATTR)).isNull();
+        assertThat(session.getAttribute("SPRING_SECURITY_CONTEXT")).isNotNull();
+
+        // Regression guard: SS7 JwtGenerator derives authenticationTime from
+        // FactorGrantedAuthority authorities on the session principal
+        // (mirrors DaoAuthenticationProvider's FACTOR_PASSWORD on normal
+        // login). Without a factor, POST /oauth2/token later 500s with
+        // "authenticationTime cannot be null".
+        Object securityContext = session.getAttribute("SPRING_SECURITY_CONTEXT");
+        var auth = ((org.springframework.security.core.context.SecurityContext) securityContext)
+                .getAuthentication();
+        assertThat(auth.getAuthorities())
+                .anyMatch(a -> a instanceof org.springframework.security.core.authority.FactorGrantedAuthority f
+                        && f.getIssuedAt() != null);
+    }
+
+    @Test
+    void trustedDeviceCookieSkipsChallenge() throws Exception {
+        String secret = enrollAdmin();
+
+        // First login: full challenge with remember=on, capture cookie
+        MockHttpSession session = new MockHttpSession();
+        mockMvc.perform(post("/login")
+                        .session(session).with(csrf())
+                        .param("username", admin.getUsername())
+                        .param("password", "Test-Pass-123"))
+                .andExpect(redirectedUrl("http://localhost:3000/mfa"));
+
+        MvcResult mfa = mockMvc.perform(post("/mfa")
+                        .session(session).with(csrf())
+                        .param("code", mfaService.currentCode(secret))
+                        .param("remember", "on"))
+                .andExpect(redirectedUrl("/"))
+                .andReturn();
+
+        String cookieValue = extractCookie(mfa);
+        assertThat(cookieValue).isNotNull();
+
+        // Second login from the same device: straight through
+        MockHttpSession next = new MockHttpSession();
+        mockMvc.perform(post("/login")
+                        .session(next).with(csrf())
+                        .cookie(new Cookie(mfaProperties.cookieName(), cookieValue))
+                        .param("username", admin.getUsername())
+                        .param("password", "Test-Pass-123"))
+                .andExpect(redirectedUrl("/"));
+        assertThat(next.getAttribute(MfaAuthenticationFilter.PENDING_ATTR)).isNull();
+        assertThat(countAudit("MFA_SKIPPED_TRUSTED", admin.getUsername()))
+                .isGreaterThanOrEqualTo(1);
+    }
+
+    @Test
+    void recoveryCodeWorksOnceOnly() throws Exception {
+        String secret = enrollAdmin();
+        MvcResult confirm = lastConfirm;
+        List<String> recovery = new ArrayList<>();
+        objectMapper.readTree(confirm.getResponse().getContentAsString())
+                .get("codes").forEach(n -> recovery.add(n.asText()));
+
+        MockHttpSession session = new MockHttpSession();
+        mockMvc.perform(post("/login")
+                        .session(session).with(csrf())
+                        .param("username", admin.getUsername())
+                        .param("password", "Test-Pass-123"))
+                .andExpect(redirectedUrl("http://localhost:3000/mfa"));
+        mockMvc.perform(post("/mfa")
+                        .session(session).with(csrf())
+                        .param("code", recovery.get(0)))
+                .andExpect(redirectedUrl("/"));
+        assertThat(countAudit("MFA_RECOVERY_USED", admin.getUsername()))
+                .isGreaterThanOrEqualTo(1);
+
+        // Same recovery code again: consumed, must fail
+        MockHttpSession second = new MockHttpSession();
+        mockMvc.perform(post("/login")
+                        .session(second).with(csrf())
+                        .param("username", admin.getUsername())
+                        .param("password", "Test-Pass-123"))
+                .andExpect(redirectedUrl("http://localhost:3000/mfa"));
+        mockMvc.perform(post("/mfa")
+                        .session(second).with(csrf())
+                        .param("code", recovery.get(0)))
+                .andExpect(redirectedUrl("/mfa?error=invalid"));
+    }
+
+    @Test
+    void nonAdminCannotEnroll() throws Exception {
+        mockMvc.perform(post("/api/v1/account/mfa/enroll").with(userJwt(plain)))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void postMfaWithoutPendingRestartLogin() throws Exception {
+        mockMvc.perform(post("/mfa").with(csrf()).param("code", "123456"))
+                .andExpect(redirectedUrl("/login?error"));
+    }
+
+    // ---- helpers ----
+
+    private MvcResult lastConfirm;
+
+    private String enrollAdmin() throws Exception {
+        MvcResult enroll = mockMvc.perform(
+                        post("/api/v1/account/mfa/enroll").with(userJwt(admin)))
+                .andExpect(status().isOk())
+                .andReturn();
+        String secret = objectMapper.readTree(enroll.getResponse().getContentAsString())
+                .get("secret").asText();
+        lastConfirm = mockMvc.perform(
+                        post("/api/v1/account/mfa/enroll/confirm")
+                                .with(userJwt(admin))
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"code\":\"" + mfaService.currentCode(secret) + "\"}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        return secret;
+    }
+
+    private String extractCookie(MvcResult result) {
+        for (Cookie cookie : result.getResponse().getCookies()) {
+            if (cookie.getName().equals(mfaProperties.cookieName())) {
+                return cookie.getValue();
+            }
+        }
+        return null;
+    }
+
+    private int countAudit(String eventType, String subject) {
+        Integer n = jdbcTemplate.queryForObject(
+                "select count(*) from audit_log where event_type = ? and subject = ?",
+                Integer.class, eventType, subject);
+        return n == null ? 0 : n;
+    }
+
+    private User ensureUser(String username, boolean withAdminRole) {
+        createdUsernames.add(username);
+        User u = new User(username, username + "@e2e.local",
+                passwordEncoder.encode(RAW_PASSWORD));
+        u.getRoles().add(roleRepository.findByName("USER")
+                .orElseGet(() -> roleRepository.save(new Role("USER"))));
+        if (withAdminRole) {
+            u.getRoles().add(roleRepository.findByName("ADMIN")
+                    .orElseGet(() -> roleRepository.save(new Role("ADMIN"))));
+        }
+        return userRepository.save(u);
+    }
+}

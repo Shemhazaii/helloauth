@@ -93,3 +93,9 @@ CREATE TABLE IF NOT EXISTS oauth_session_device (
     started_at timestamp DEFAULT NULL,
     PRIMARY KEY (authorization_id)
     );
+
+ALTER TABLE users ADD COLUMN IF NOT EXISTS mfa_enabled boolean NOT NULL DEFAULT false;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS mfa_secret varchar(64);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS mfa_recovery_codes text;
+-- Older dev DBs got this column as jsonb; Hibernate binds String as text.
+ALTER TABLE users ALTER COLUMN mfa_recovery_codes TYPE text USING mfa_recovery_codes::text;
