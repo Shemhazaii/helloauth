@@ -28,13 +28,16 @@ check_contains() { # label url needle
 echo "== backend ($BACKEND)"
 check_status "health"            "$BACKEND/actuator/health" 200
 check_contains "health UP"       "$BACKEND/actuator/health" '"status":"UP"'
-check_status "api-docs"          "$BACKEND/v3/api-docs" 200
+check_status "api-docs"          "$BACKEND/api-docs" 200
 check_status "swagger-ui"        "$BACKEND/swagger-ui/index.html" 200
 check_contains "oidc discovery"  "$BACKEND/.well-known/openid-configuration" '"authorization_endpoint"'
 check_contains "public settings" "$BACKEND/api/v1/public/settings" 'loginIdentifierPolicy'
 check_status "admin api gated"   "$BACKEND/api/v1/admin/settings" 401
 check_status "outbox api gated"  "$BACKEND/api/v1/admin/outbox" 401
-check_status "login page"        "$BACKEND/login" 200
+# /login on the backend is a deliberate redirect to the FE login page
+# (helloauth.web-login-url) — smoke asserts the wiring, not a 200 form.
+loc=$(curl -s -m 10 -o /dev/null -D - "$BACKEND/login" | grep -i '^location:' | tr -d '\r')
+[[ "$loc" == *"/login"* ]] && ok "login redirect wired" || bad "login redirect" "no Location ($loc)"
 
 echo "== CORS (configured origins only)"
 cors=$(curl -s -m 10 -o /dev/null -D - -X OPTIONS "$BACKEND/api/v1/public/settings" \
@@ -48,7 +51,7 @@ cors_bad=$(curl -s -m 10 -o /dev/null -D - -X OPTIONS "$BACKEND/api/v1/public/se
 
 echo "== helloauth-web ($WEB)"
 check_status "login route"  "$WEB/login" 200
-check_contains "env origin" "$WEB/login" 'Username'
+check_contains "login form" "$WEB/login" 'Sign in'
 
 echo "== account center ($CENTER)"
 check_status "home route"   "$CENTER/" 200
