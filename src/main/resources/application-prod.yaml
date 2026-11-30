@@ -42,6 +42,29 @@ spring:
 server:
   port: ${SERVER_PORT:9000}
 
+management:
+  # Probes live on their own port: the auth-server filter chain never
+  # sees them, so k8s/container probes need no credentials.
+  server:
+    port: ${MANAGEMENT_PORT:9001}
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: when-authorized
+      probes:
+        enabled: true
+
+springdoc:
+  # API docs are a dev-time convenience; kept off in prod unless
+  # explicitly switched on with DOCS_ENABLED=true.
+  api-docs:
+    enabled: ${DOCS_ENABLED:false}
+  swagger-ui:
+    enabled: ${DOCS_ENABLED:false}
+
 storage:
   url: ${STORAGE_URL}
   access-key: ${STORAGE_ACCESS_KEY}

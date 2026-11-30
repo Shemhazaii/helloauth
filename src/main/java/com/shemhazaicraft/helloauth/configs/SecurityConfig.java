@@ -135,7 +135,10 @@ public class SecurityConfig {
                 .authorizeHttpRequests(authorize ->
                         authorize
                                 .requestMatchers("/login", "/mfa", "/api/csrf",
-                                        "/api/v1/public/**", "/error")
+                                        "/api/v1/public/**", "/error",
+                                        // OpenAPI surface (disabled entirely in
+                                        // prod unless DOCS_ENABLED=true).
+                                        "/api-docs/**", "/swagger-ui/**", "/swagger-ui.html")
                                 .permitAll()
                                 .anyRequest()
                                 .authenticated()

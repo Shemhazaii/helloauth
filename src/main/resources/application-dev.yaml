@@ -38,6 +38,27 @@ logging:
 server:
   port: 9000
 
+management:
+  # Probes live on their own port: the auth-server filter chain never
+  # sees them, so k8s/container probes need no credentials.
+  server:
+    port: 9001
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: when-authorized
+      probes:
+        enabled: true
+
+springdoc:
+  api-docs:
+    path: /api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+
 storage:
   url: http://100.92.228.9:30903
   access-key: loki
