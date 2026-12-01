@@ -60,7 +60,8 @@ public class AccountMfaService {
         userRepository.save(user);
 
         String otpauthUri = mfaService.buildOtpAuthUri(secret, user.getUsername(), ISSUER);
-        return new MfaEnrollmentResponse(secret, otpauthUri, mfaService.generateQrCodeDataUri(otpauthUri));
+        return new MfaEnrollmentResponse(secret, otpauthUri,
+                mfaService.generateQrCodeDataUri(secret, user.getUsername(), ISSUER));
     }
 
     @Transactional

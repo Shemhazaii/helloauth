@@ -62,13 +62,16 @@ public class MfaService {
         );
     }
 
-    /** Generate QR code as base64 PNG data URI. */
-    public String generateQrCodeDataUri(String otpAuthUri) {
+    /** Generate QR code as base64 PNG data URI. The QR library builds the
+     *  otpauth:// URI itself from these parts — feeding it an already-built
+     *  URI nests it (otpauth://…/otpauth://…) and authenticator apps reject
+     *  the scan. */
+    public String generateQrCodeDataUri(String secret, String accountName, String issuer) {
         try {
             QrData qrData = new QrData.Builder()
-                    .label(otpAuthUri)
-                    .secret(otpAuthUri)
-                    .issuer("HelloAuth")
+                    .label(accountName)
+                    .secret(secret)
+                    .issuer(issuer)
                     .algorithm(HashingAlgorithm.SHA1)
                     .digits(properties.codeLength())
                     .period(properties.timeStep())

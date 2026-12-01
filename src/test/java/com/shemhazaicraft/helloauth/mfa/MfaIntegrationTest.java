@@ -100,6 +100,23 @@ class MfaIntegrationTest {
         assertThat(enroll.getResponse().getContentAsString())
                 .doesNotContain("\"qrDataUri\":\"\"");
 
+        // The QR pixels must decode to a scannable otpauth URI carrying the
+        // real secret — not a library-nested otpauth://.../otpauth:// URI.
+        JsonNode enrollJson = objectMapper.readTree(enroll.getResponse().getContentAsString());
+        String qrDataUri = enrollJson.get("qrDataUri").asText();
+        byte[] qrPng = java.util.Base64.getDecoder()
+                .decode(qrDataUri.substring("data:image/png;base64,".length()));
+        java.awt.image.BufferedImage qrImage =
+                javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(qrPng));
+        String qrContent = new com.google.zxing.qrcode.QRCodeReader().decode(
+                new com.google.zxing.BinaryBitmap(
+                        new com.google.zxing.common.HybridBinarizer(
+                                new com.google.zxing.javase.BufferedImageLuminanceSource(qrImage)))).getText();
+        assertThat(qrContent).startsWith("otpauth://totp/HelloAuth:");
+        assertThat(qrContent).contains("secret=" + secret);
+        assertThat(qrContent).contains("issuer=HelloAuth");
+        assertThat(qrContent).doesNotContain("otpauth://totp/HelloAuth/otpauth");
+
         // Confirm with a wrong code: rejected
         mockMvc.perform(post("/api/v1/account/mfa/enroll/confirm")
                         .with(userJwt(admin))
