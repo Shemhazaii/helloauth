@@ -22,4 +22,17 @@ public class StorageConfig {
                 .build();
     }
 
+    // Presigning must sign against the host the browser will call; the
+    // in-cluster endpoint is unreachable (its DNS unresolvable) from
+    // outside, so presigning gets its own client pinned to the public URL.
+    @Bean
+    public MinioClient presignClient(StorageProperties properties) {
+        return MinioClient.builder()
+                .endpoint(properties.effectivePublicUrl())
+                .credentials(
+                        properties.accessKey(),
+                        properties.secretKey()
+                )
+                .build();
+    }
 }

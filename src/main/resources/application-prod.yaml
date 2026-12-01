@@ -66,6 +66,9 @@ springdoc:
 
 storage:
   url: ${STORAGE_URL}
+  # Host the browser will hit for presigned URLs (SigV4 binds to Host).
+  # In-cluster url is unreachable from browsers; leave blank = same as url.
+  public-url: ${STORAGE_PUBLIC_URL:}
   access-key: ${STORAGE_ACCESS_KEY}
   secret-key: ${STORAGE_SECRET_KEY}
   bucket-name: ${STORAGE_BUCKET:helloauth}

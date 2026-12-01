@@ -16,7 +16,7 @@ class ProdSecretsValidatorTest {
 
     private static StorageProperties goodStorage() {
         return new StorageProperties(
-                "https://storage.example.com", "key", "secret", "helloauth");
+                "https://storage.example.com", "", "key", "secret", "helloauth");
     }
 
     private static MfaProperties mfaWithCookieSecret(String secret) {
@@ -111,7 +111,7 @@ class ProdSecretsValidatorTest {
     void rejectsBlankStorageConfig() {
         assertThatThrownBy(() -> new ProdSecretsValidator(
                 mfaWithCookieSecret(STRONG_SECRET),
-                new StorageProperties("", "", "", null), goodWebAuthn(), goodEnvironment()))
+                new StorageProperties("", "", "", "", null), goodWebAuthn(), goodEnvironment()))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("STORAGE_URL")
                 .hasMessageContaining("STORAGE_ACCESS_KEY")

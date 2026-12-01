@@ -14,10 +14,16 @@ import java.util.concurrent.TimeUnit;
 public class ObjectStorageService {
 
     private final MinioClient storageClient;
+    private final MinioClient presignClient;
     private final StorageProperties storageProperties;
 
-    public ObjectStorageService(MinioClient storageClient, StorageProperties storageProperties) {
+    public ObjectStorageService(
+            MinioClient storageClient,
+            MinioClient presignClient,
+            StorageProperties storageProperties
+    ) {
         this.storageClient = storageClient;
+        this.presignClient = presignClient;
         this.storageProperties = storageProperties;
     }
 
@@ -48,7 +54,7 @@ public class ObjectStorageService {
 
     public String generateDownloadUrl(String objectKey) {
         try {
-            return storageClient.getPresignedObjectUrl(
+            return presignClient.getPresignedObjectUrl(
                     GetPresignedObjectUrlArgs.builder()
                             .method(Method.GET)
                             .bucket(storageProperties.bucketName())
