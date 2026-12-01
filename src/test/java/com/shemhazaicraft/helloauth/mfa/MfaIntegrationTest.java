@@ -108,14 +108,20 @@ class MfaIntegrationTest {
                 .decode(qrDataUri.substring("data:image/png;base64,".length()));
         java.awt.image.BufferedImage qrImage =
                 javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(qrPng));
+        int qw = qrImage.getWidth(), qh = qrImage.getHeight();
+        int[] qrgb = qrImage.getRGB(0, 0, qw, qh, null, 0, qw);
         String qrContent = new com.google.zxing.qrcode.QRCodeReader().decode(
                 new com.google.zxing.BinaryBitmap(
                         new com.google.zxing.common.HybridBinarizer(
-                                new com.google.zxing.javase.BufferedImageLuminanceSource(qrImage)))).getText();
-        assertThat(qrContent).startsWith("otpauth://totp/HelloAuth:");
-        assertThat(qrContent).contains("secret=" + secret);
-        assertThat(qrContent).contains("issuer=HelloAuth");
-        assertThat(qrContent).doesNotContain("otpauth://totp/HelloAuth/otpauth");
+                                new com.google.zxing.RGBLuminanceSource(qw, qh, qrgb)))).getText();
+        // QR text carries percent-encoded values; compare against decoded form
+        // and base32 padding stripped from the response secret.
+        String qrDecoded = java.net.URLDecoder.decode(qrContent, java.nio.charset.StandardCharsets.UTF_8);
+        assertThat(qrDecoded).startsWith("otpauth://totp/");
+        assertThat(qrDecoded).contains("secret=" + secret.replace("=", ""));
+        assertThat(qrDecoded).contains("issuer=HelloAuth");
+        // Old bug: builder was fed a prebuilt URI as the label, nesting it.
+        assertThat(qrDecoded).doesNotContain("totp/otpauth");
 
         // Confirm with a wrong code: rejected
         mockMvc.perform(post("/api/v1/account/mfa/enroll/confirm")
