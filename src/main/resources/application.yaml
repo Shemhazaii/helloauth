@@ -1,3 +1,10 @@
 spring:
   profiles:
     active: dev
+  servlet:
+    multipart:
+      # Container-level cap sits ~1MB above the 5MB domain cap enforced in
+      # ProfilePictureService so oversized images surface as a clean 413
+      # problem detail instead of Spring's default 1MB MaxUploadSize 500.
+      max-file-size: 6MB
+      max-request-size: 7MB

@@ -1,5 +1,6 @@
 package com.shemhazaicraft.helloauth.account;
 
+import com.shemhazaicraft.helloauth.storage.ObjectStorageService;
 import com.shemhazaicraft.helloauth.user.Role;
 import com.shemhazaicraft.helloauth.user.RoleRepository;
 import com.shemhazaicraft.helloauth.user.User;
@@ -13,8 +14,10 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import tools.jackson.databind.ObjectMapper;
@@ -25,6 +28,8 @@ import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -36,6 +41,11 @@ class AccountSelfServiceIntegrationTest {
 
     private static final String TEST_USERNAME = "e2e-account-user";
     private static final String TEST_CLIENT = "helloauth-account";
+
+    // Object storage is mocked so upload contracts stay hermetic (CI has
+    // no MinIO). The real storage roundtrip is exercised on the dev stack.
+    @MockitoBean
+    private ObjectStorageService objectStorage;
 
     // NB: never write "password": "<literal>" inline (transport redacts it);
     // build payloads as Maps.
@@ -218,8 +228,59 @@ class AccountSelfServiceIntegrationTest {
                 .andExpect(status().isNotFound());
     }
 
+    // --- profile picture upload contract -------------------------------
+    // NB: MockMvc bypasses the servlet container's multipart size cap, so
+    // these pin the DOMAIN boundary (5MB service limit + 413 mapping) and
+    // the upload/storage contract. The container-level 6MB cap is verified
+    // live on the dev/prod stack (curl multipart), not in MockMvc.
+
+    private static byte[] pngBytesOfSize(int size) {
+        byte[] body = new byte[size];
+        System.arraycopy(new byte[]{(byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A},
+                0, body, 0, 8);
+        return body;
+    }
+
     @Test
     @Order(11)
+    void uploadPictureStoresKeyAndReturnsUrl() throws Exception {
+        when(objectStorage.generateDownloadUrl(anyString()))
+                .thenAnswer(inv -> "http://storage.test/helloauth/" + inv.getArgument(0, String.class));
+
+        mockMvc.perform(multipart("/api/v1/account/profile")
+                        .file(new MockMultipartFile("file", "pic.png", "image/png", pngBytesOfSize(1024)))
+                        .with(userJwt(testUserId.toString())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.pictureUrl")
+                        .value(org.hamcrest.Matchers.containsString("/avatars/" + testUserId + "/")));
+
+        String picture = userRepository.findByUsername(TEST_USERNAME)
+                .orElseThrow().getPicture();
+        assertThat(picture).startsWith("avatars/" + testUserId + "/").endsWith(".png");
+    }
+
+    @Test
+    @Order(12)
+    void uploadPictureOverDomainCapIsRejected() throws Exception {
+        mockMvc.perform(multipart("/api/v1/account/profile")
+                        .file(new MockMultipartFile("file", "big.png", "image/png",
+                                pngBytesOfSize(5 * 1024 * 1024 + 1024)))
+                        .with(userJwt(testUserId.toString())))
+                .andExpect(status().isPayloadTooLarge());
+    }
+
+    @Test
+    @Order(13)
+    void uploadPictureNonImageIsRejected() throws Exception {
+        mockMvc.perform(multipart("/api/v1/account/profile")
+                        .file(new MockMultipartFile("file", "notes.txt", "text/plain",
+                                "definitely not an image".getBytes()))
+                        .with(userJwt(testUserId.toString())))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @Order(14)
     void cleanup() {
         userRepository.findByUsername(TEST_USERNAME)
                 .ifPresent(u -> userRepository.delete(u));
