@@ -29,10 +29,17 @@ public class AuthorizationServerConfig {
 
     private final UserRepository userRepository;
     private final ProfilePictureUrlService profilePictureUrlService;
+    private final String webConsentUrl;
 
-    public AuthorizationServerConfig(UserRepository userRepository, ProfilePictureUrlService profilePictureUrlService) {
+    public AuthorizationServerConfig(
+            UserRepository userRepository,
+            ProfilePictureUrlService profilePictureUrlService,
+            @Value("${helloauth.web-consent-url:http://localhost:3000/consent}")
+            String webConsentUrl
+    ) {
         this.userRepository = userRepository;
         this.profilePictureUrlService = profilePictureUrlService;
+        this.webConsentUrl = webConsentUrl;
     }
 
     @Bean
@@ -100,7 +107,7 @@ public class AuthorizationServerConfig {
                                     authorizationEndpoint ->
                                             authorizationEndpoint
                                                     .consentPage(
-                                                            "http://localhost:3000/consent"
+                                                            webConsentUrl
                                                     )
                             );
                 })
