@@ -8,3 +8,16 @@ spring:
       # problem detail instead of Spring's default 1MB MaxUploadSize 500.
       max-file-size: 6MB
       max-request-size: 7MB
+
+server:
+  servlet:
+    session:
+      # Google-style SSO persistence. Without this the :9000 browser session
+      # (JSESSIONID, the cookie that lets /oauth2/authorize re-auth silently
+      # across every client) inherited Tomcat's 30-minute idle timeout and a
+      # session cookie that died on browser close. 30 days idle, persistent
+      # cookie: leaving any client for a while must never force a
+      # password+MFA round-trip.
+      timeout: 30d
+      cookie:
+        max-age: 30d
