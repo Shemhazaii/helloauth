@@ -82,6 +82,7 @@ helloauth:
 
   # First-party client origins; redirect URIs are healed to these.
   account-center-url: ${HELLOAUTH_ACCOUNT_CENTER_URL:http://localhost:3001}
+  web-base-url: ${HELLOAUTH_WEB_URL:http://localhost:3000}
 
   clients:
     # First-party client secrets seeded at startup. Rotate through the
