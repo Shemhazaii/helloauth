@@ -366,6 +366,10 @@ public class RegisteredClientConfig {
                 .postLogoutRedirectUri(
                         "http://localhost:3002"
                 )
+                .postLogoutRedirectUri(
+                        // OWUI actually posts logout to its /auth page.
+                        "http://localhost:3002/auth"
+                )
                 .scope(OidcScopes.OPENID)
                 .scope(OidcScopes.PROFILE)
                 .scope(OidcScopes.EMAIL)
