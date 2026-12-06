@@ -1,6 +1,8 @@
 package com.shemhazaicraft.helloauth.configs;
 
+import com.shemhazaicraft.helloauth.session.RefreshRaceToleranceAuthorizationService;
 import com.shemhazaicraft.helloauth.session.SessionRecordingAuthorizationService;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -16,6 +18,7 @@ import tools.jackson.databind.JacksonModule;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.jsontype.BasicPolymorphicTypeValidator;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -25,7 +28,8 @@ public class OAuth2AuthorizationConfig {
     @Bean
     public OAuth2AuthorizationService authorizationService(
             JdbcTemplate jdbcTemplate,
-            RegisteredClientRepository registeredClientRepository
+            RegisteredClientRepository registeredClientRepository,
+            @Value("${helloauth.tokens.refresh-reuse-grace:90s}") Duration refreshReuseGrace
     ) {
         JdbcOAuth2AuthorizationService jdbcService =
                 new JdbcOAuth2AuthorizationService(jdbcTemplate, registeredClientRepository);
@@ -38,7 +42,9 @@ public class OAuth2AuthorizationConfig {
         jdbcService.setAuthorizationParametersMapper(
                 new JdbcOAuth2AuthorizationService.JsonMapperOAuth2AuthorizationParametersMapper(
                         jsonMapper));
-        return new SessionRecordingAuthorizationService(jdbcService, jdbcTemplate);
+        return new RefreshRaceToleranceAuthorizationService(
+                new SessionRecordingAuthorizationService(jdbcService, jdbcTemplate),
+                jdbcTemplate, refreshReuseGrace);
     }
 
     /**
