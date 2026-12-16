@@ -1,6 +1,23 @@
 spring:
   profiles:
     active: dev
+  session:
+    # HttpSession (the SSO JSESSIONID layer) is stored in Postgres via
+    # spring-session-jdbc (V5 migration), not in Tomcat memory. Keep the same
+    # 30d idle/persistent-cookie policy as the server.servlet.session block;
+    # the repository timeout is read from spring.session.timeout.
+    timeout: 30d
+    jdbc:
+      # Flyway owns the schema; never let spring-session auto-create tables.
+      initialize-schema: never
+  datasource:
+    hikari:
+      # Capped on purpose: multiple SpringBootTest contexts share the one
+      # dev/CI Postgres (max_connections=100) and uncapped default pools
+      # exhaust it ("sorry, too many clients"). A single backend never needs
+      # more than this.
+      maximum-pool-size: 10
+      minimum-idle: 0
   servlet:
     multipart:
       # Container-level cap sits ~1MB above the 5MB domain cap enforced in
@@ -21,3 +38,7 @@ server:
       timeout: 30d
       cookie:
         max-age: 30d
+        # spring-session-jdbc's DefaultCookieSerializer would otherwise emit a
+        # cookie literally named SESSION; the whole SSO ecosystem here (docs,
+        # testing recipes, client expectations) references JSESSIONID.
+        name: JSESSIONID

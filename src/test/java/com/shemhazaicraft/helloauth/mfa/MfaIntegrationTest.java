@@ -33,7 +33,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest
+// SessionAutoConfiguration excluded: this class shares state via a literal
+// MockHttpSession passed through .session(...), which only works with
+// container-native sessions. Session STORAGE is guarded by
+// WebSessionPolicyTest + SessionPersistenceIntegrationTest, not here.
+@SpringBootTest(properties = {
+        "spring.autoconfigure.exclude="
+        + "org.springframework.boot.session.autoconfigure.SessionAutoConfiguration,"
+        + "org.springframework.boot.session.jdbc.autoconfigure.JdbcSessionAutoConfiguration"})
 @AutoConfigureMockMvc
 // Pinned, not dev-yaml-derived: the redirect target after a no-saved-request
 // MFA pass is whatever web-home-url is (dev currently points at :3001), and

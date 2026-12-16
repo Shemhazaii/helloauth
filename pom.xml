@@ -87,6 +87,14 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-actuator</artifactId>
         </dependency>
+        <!-- SSO browser sessions (JSESSIONID/HttpSession) live in Postgres, not
+             pod memory: backend rollouts must not force every user through a
+             password+MFA round-trip, and replica count must stop being capped
+             by "which pod holds my session". Schema owned by Flyway. -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-session-jdbc</artifactId>
+        </dependency>
         <dependency>
             <groupId>org.springdoc</groupId>
             <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
