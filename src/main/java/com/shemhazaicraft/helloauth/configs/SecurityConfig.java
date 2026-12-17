@@ -153,6 +153,10 @@ public class SecurityConfig {
                 .authorizeHttpRequests(authorize ->
                         authorize
                                 .requestMatchers("/login", "/mfa", "/api/csrf",
+                                        // Issuer root redirects to the web
+                                        // login page (exact "/" only;
+                                        // everything else stays authenticated).
+                                        "/",
                                         "/api/v1/public/**", "/error",
                                         // Passkey ceremony entry point: options
                                         // are issued anonymously (usernameless

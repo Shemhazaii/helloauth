@@ -18,6 +18,15 @@ public class LoginController {
     }
 
     /**
+     * Root of the issuer host: humans land here (machines use /.well-known).
+     * Bounce to the web login page so the host has a real front door.
+     */
+    @GetMapping("/")
+    public String root() {
+        return "redirect:" + webLoginUrl;
+    }
+
+    /**
      * Bounces unauthenticated visitors to the web login page, carrying the
      * failure marker through so the page can show the right message
      * (?error / ?error=locked / ?error=too_many_requests).
