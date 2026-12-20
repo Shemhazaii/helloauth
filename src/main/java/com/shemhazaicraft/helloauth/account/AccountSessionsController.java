@@ -35,6 +35,12 @@ public class AccountSessionsController {
         return sessionsService.listSessions(user.getUsername(), jwt.getAudience());
     }
 
+    @DeleteMapping
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void revokeAll(@AuthenticationPrincipal Jwt jwt) {
+        sessionsService.revokeAllSessions(principalResolver.resolve(jwt).getUsername());
+    }
+
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void revoke(

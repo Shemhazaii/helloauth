@@ -127,6 +127,29 @@ public class AccountSessionsService {
         );
     }
 
+    @Transactional
+    public int revokeAllSessions(String username) {
+        int deleted = jdbcTemplate.update(
+                "DELETE FROM oauth_session_device WHERE authorization_id IN ("
+                        + "SELECT id FROM oauth2_authorization WHERE principal_name = ? AND ("
+                        + ACTIVE_CLAUSE + "))",
+                username);
+        int authorizations = jdbcTemplate.update(
+                "DELETE FROM oauth2_authorization WHERE principal_name = ? AND ("
+                        + ACTIVE_CLAUSE + ")",
+                username);
+        if (authorizations > 0) {
+            auditService.record(
+                    AuditService.SESSION_REVOKED,
+                    AuditService.SUCCESS,
+                    username,
+                    null,
+                    "all active sessions revoked (" + authorizations + " authorizations, "
+                            + deleted + " device rows)");
+        }
+        return authorizations;
+    }
+
     private static Instant toInstant(Timestamp ts) {
         return ts == null ? null : ts.toInstant();
     }
