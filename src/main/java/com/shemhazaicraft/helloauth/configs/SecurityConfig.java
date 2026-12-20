@@ -180,7 +180,7 @@ public class SecurityConfig {
                         sc.securityContextRepository(new HttpSessionSecurityContextRepository()))
                 .authorizeHttpRequests(authorize ->
                         authorize
-                                .requestMatchers("/login", "/mfa", "/mfa/status", "/api/csrf",
+                                .requestMatchers("/login", "/mfa", "/mfa/status", "/logout-federated", "/api/csrf",
                                         // Issuer root redirects to the web
                                         // login page (exact "/" only;
                                         // everything else stays authenticated).
