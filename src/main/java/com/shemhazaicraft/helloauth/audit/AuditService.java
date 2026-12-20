@@ -55,6 +55,7 @@ public class AuditService {
     public static final String MFA_PUSH_APPROVED = "MFA_PUSH_APPROVED";
     public static final String MFA_PUSH_DENIED = "MFA_PUSH_DENIED";
     public static final String TRUSTED_DEVICE_REVOKED = "TRUSTED_DEVICE_REVOKED";
+    public static final String DEVICE_PAIRED = "DEVICE_PAIRED";
 
     public static final String SUCCESS = "SUCCESS";
     public static final String FAILURE = "FAILURE";

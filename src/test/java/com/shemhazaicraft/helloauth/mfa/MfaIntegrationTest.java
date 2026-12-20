@@ -209,6 +209,47 @@ class MfaIntegrationTest {
     }
 
     @Test
+    void qrPairingCodeRedeemsOnceAndCreatesDevice() throws Exception {
+        MvcResult enroll = mockMvc.perform(
+                        post("/api/v1/account/mfa/enroll").with(userJwt(admin)))
+                .andExpect(status().isOk()).andReturn();
+        String secret = objectMapper.readTree(
+                enroll.getResponse().getContentAsString()).get("secret").asText();
+        mockMvc.perform(post("/api/v1/account/mfa/enroll/confirm").with(userJwt(admin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"code\":\"" + mfaService.currentCode(secret) + "\"}"))
+                .andExpect(status().isOk());
+
+        MvcResult pairing = mockMvc.perform(
+                        post("/api/v1/account/mfa/pairing-codes").with(userJwt(admin)))
+                .andExpect(status().isOk()).andReturn();
+        String code = objectMapper.readTree(
+                pairing.getResponse().getContentAsString()).get("code").asText();
+        assertThat(pairing.getResponse().getContentAsString())
+                .contains("data:image/png;base64,");
+
+        String deviceSecret = "qr-device-secret-" + System.nanoTime();
+        mockMvc.perform(post("/api/v1/mfa/pairing/redeem")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"code\":\"" + code + "\",\"deviceSecret\":\"" + deviceSecret
+                                + "\",\"deviceName\":\"QR Test Phone\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.accessToken").isNotEmpty())
+                .andExpect(jsonPath("$.deviceId").isNotEmpty());
+
+        Integer devices = jdbcTemplate.queryForObject(
+                "select count(*) from mfa_devices where user_id = ?", Integer.class, admin.getId());
+        assertThat(devices).isEqualTo(1);
+
+        // Single-use: the same code must not redeem again
+        mockMvc.perform(post("/api/v1/mfa/pairing/redeem")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"code\":\"" + code + "\",\"deviceSecret\":\"" + deviceSecret
+                                + "\",\"deviceName\":\"QR Test Phone\"}"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
     void pushApprovalCompletesLoginWithoutTotpCode() throws Exception {
         MvcResult enroll = mockMvc.perform(
                         post("/api/v1/account/mfa/enroll").with(userJwt(admin)))

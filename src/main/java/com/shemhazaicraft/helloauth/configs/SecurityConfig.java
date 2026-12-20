@@ -113,6 +113,30 @@ public class SecurityConfig {
 
     @Bean
     @Order(3)
+    public SecurityFilterChain mfaApiSecurityFilterChain(HttpSecurity http) throws Exception {
+        // Device + push-challenge APIs: JWT resource server. Pairing
+        // redemption is the one public entry (the code is the credential).
+        http.securityMatcher("/api/v1/mfa/**")
+                .cors(Customizer.withDefaults())
+                .csrf(AbstractHttpConfigurer::disable)
+                .sessionManagement(session ->
+                        session.sessionCreationPolicy(
+                                SessionCreationPolicy.STATELESS
+                        )
+                )
+                .authorizeHttpRequests(authorize -> authorize
+                        .requestMatchers(HttpMethod.POST, "/api/v1/mfa/pairing/redeem")
+                        .permitAll()
+                        .anyRequest().authenticated())
+                .oauth2ResourceServer(oauth2 ->
+                        oauth2.jwt(Customizer.withDefaults())
+                );
+
+        return http.build();
+    }
+
+    @Bean
+    @Order(4)
     public SecurityFilterChain accountApiSecurityFilterChain(HttpSecurity http) throws Exception {
         http.securityMatcher("/api/v1/account/**")
                 .cors(Customizer.withDefaults())
@@ -134,7 +158,7 @@ public class SecurityConfig {
      * Default Web Security
      */
     @Bean
-    @Order(4)
+    @Order(5)
     public SecurityFilterChain defaultSecurityFilterChain(
             HttpSecurity http,
             LoginThrottleFilter loginThrottleFilter,
