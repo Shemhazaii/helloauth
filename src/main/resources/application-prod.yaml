@@ -142,6 +142,9 @@ helloauth:
       # 32+ char random value, e.g. `openssl rand -base64 48`.
       cookie-secret: ${HELLOAUTH_MFA_COOKIE_SECRET}
       max-code-attempts: 5
+      # Required (no default): base64 32-byte AES-256 key from the k8s Secret.
+      # Startup fails without it — plaintext MFA secrets are not acceptable.
+      encryption-key: ${HELLOAUTH_MFA_ENCRYPTION_KEY}
 
   alerts:
     enabled: ${HELLOAUTH_ALERTS_ENABLED:true}

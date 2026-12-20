@@ -22,7 +22,8 @@ class ProdSecretsValidatorTest {
     private static MfaProperties mfaWithCookieSecret(String secret) {
         return new MfaProperties(
                 true, "", 6, 30, 1, 1, 8, 16,
-                true, Duration.ofDays(30), "HELLOAUTH_MFA", secret, 5);
+                true, Duration.ofDays(30), "HELLOAUTH_MFA", secret, 5,
+                java.util.Base64.getEncoder().encodeToString(new byte[32]));
     }
 
     private static WebAuthnProperties goodWebAuthn() {

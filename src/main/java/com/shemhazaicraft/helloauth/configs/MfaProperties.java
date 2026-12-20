@@ -22,6 +22,7 @@ public record MfaProperties(
         Duration rememberDeviceTtl,
         String cookieName,
         String cookieSecret,
-        int maxCodeAttempts
-) {
-}
+        int maxCodeAttempts,
+        /** Base64-encoded 32-byte AES-256 key for encrypting TOTP secrets at rest. */
+        String encryptionKey
+) {}

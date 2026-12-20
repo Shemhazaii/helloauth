@@ -5,6 +5,7 @@ import com.shemhazaicraft.helloauth.account.dto.MfaRecoveryCodesResponse;
 import com.shemhazaicraft.helloauth.account.dto.MfaStatusResponse;
 import com.shemhazaicraft.helloauth.audit.AuditService;
 import com.shemhazaicraft.helloauth.configs.MfaProperties;
+import com.shemhazaicraft.helloauth.mfa.MfaSecretCipher;
 import com.shemhazaicraft.helloauth.mfa.MfaService;
 import com.shemhazaicraft.helloauth.user.User;
 import com.shemhazaicraft.helloauth.user.UserRepository;
@@ -27,17 +28,20 @@ public class AccountMfaService {
 
     private final UserRepository userRepository;
     private final MfaService mfaService;
+    private final MfaSecretCipher mfaSecretCipher;
     private final MfaProperties properties;
     private final AuditService auditService;
 
     public AccountMfaService(
             UserRepository userRepository,
             MfaService mfaService,
+            MfaSecretCipher mfaSecretCipher,
             MfaProperties properties,
             AuditService auditService
     ) {
         this.userRepository = userRepository;
         this.mfaService = mfaService;
+        this.mfaSecretCipher = mfaSecretCipher;
         this.properties = properties;
         this.auditService = auditService;
     }
@@ -56,7 +60,9 @@ public class AccountMfaService {
         }
 
         String secret = mfaService.generateSecret();
-        user.setMfaSecret(secret);
+        // At rest the column holds AES-256-GCM ciphertext; only the
+        // plaintext goes back to the client for QR/manual entry.
+        user.setMfaSecret(mfaSecretCipher.encrypt(secret));
         userRepository.save(user);
 
         String otpauthUri = mfaService.buildOtpAuthUri(secret, user.getUsername(), ISSUER);
@@ -69,7 +75,7 @@ public class AccountMfaService {
         if (user.getMfaSecret() == null || user.isMfaEnabled()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "No pending MFA enrollment");
         }
-        if (!mfaService.verifyCode(user.getMfaSecret(), code)) {
+        if (!mfaService.verifyCode(mfaSecretCipher.decryptOrPlaintext(user.getMfaSecret()), code)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid authentication code");
         }
 
@@ -109,7 +115,7 @@ public class AccountMfaService {
         }
         // Regeneration requires a live authenticator code: recovery codes are
         // for logging in when the device is gone, not for minting new ones.
-        if (!mfaService.verifyCode(user.getMfaSecret(), code)) {
+        if (!mfaService.verifyCode(mfaSecretCipher.decryptOrPlaintext(user.getMfaSecret()), code)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid authentication code");
         }
 
@@ -125,7 +131,7 @@ public class AccountMfaService {
     }
 
     private void requireValidCode(User user, String code) {
-        if (mfaService.verifyCode(user.getMfaSecret(), code)) {
+        if (mfaService.verifyCode(mfaSecretCipher.decryptOrPlaintext(user.getMfaSecret()), code)) {
             return;
         }
         List<String> stored = mfaService.readStoredCodes(user.getMfaRecoveryCodes());

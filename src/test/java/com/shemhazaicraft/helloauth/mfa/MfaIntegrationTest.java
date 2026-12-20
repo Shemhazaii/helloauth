@@ -88,6 +88,21 @@ class MfaIntegrationTest {
     }
 
     @Test
+    void enrolledSecretIsStoredEncryptedAtRest() throws Exception {
+        MvcResult enroll = mockMvc.perform(
+                        post("/api/v1/account/mfa/enroll").with(userJwt(admin)))
+                .andExpect(status().isOk())
+                .andReturn();
+        String handedToClient = objectMapper.readTree(
+                enroll.getResponse().getContentAsString()).get("secret").asText();
+
+        String stored = jdbcTemplate.queryForObject(
+                "select mfa_secret from users where username = ?", String.class, admin.getUsername());
+        assertThat(stored).startsWith("enc:v1:").isNotEqualTo(handedToClient);
+        assertThat(stored).doesNotContain(handedToClient);
+    }
+
+    @Test
     void adminEnrollsAndCanLogInWithTotp() throws Exception {
         // Status before enrollment
         mockMvc.perform(get("/api/v1/account/mfa/status").with(userJwt(admin)))

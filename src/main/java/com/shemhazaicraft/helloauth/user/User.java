@@ -66,7 +66,8 @@ public class User {
     @Column(name = "mfa_enabled", nullable = false)
     private boolean mfaEnabled = false;
 
-    @Column(name = "mfa_secret", length = 64)
+    // AES-256-GCM ciphertext (enc:v1: prefix + base64), not a raw secret.
+    @Column(name = "mfa_secret", length = 256)
     private String mfaSecret;
 
     @Column(name = "mfa_recovery_codes", columnDefinition = "text")

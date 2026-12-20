@@ -20,10 +20,13 @@ public class MfaAuthenticationProvider implements AuthenticationProvider {
 
     private final UserRepository userRepository;
     private final MfaService mfaService;
+    private final MfaSecretCipher mfaSecretCipher;
 
-    public MfaAuthenticationProvider(UserRepository userRepository, MfaService mfaService) {
+    public MfaAuthenticationProvider(UserRepository userRepository, MfaService mfaService,
+                                     MfaSecretCipher mfaSecretCipher) {
         this.userRepository = userRepository;
         this.mfaService = mfaService;
+        this.mfaSecretCipher = mfaSecretCipher;
     }
 
     @Override
@@ -38,7 +41,7 @@ public class MfaAuthenticationProvider implements AuthenticationProvider {
         }
 
         boolean recoveryUsed = false;
-        if (!mfaService.verifyCode(user.getMfaSecret(), token.getCode())) {
+        if (!mfaService.verifyCode(mfaSecretCipher.decryptOrPlaintext(user.getMfaSecret()), token.getCode())) {
             List<String> stored = mfaService.readStoredCodes(user.getMfaRecoveryCodes());
             int index = mfaService.matchRecoveryCode(stored, token.getCode());
             if (index < 0) {

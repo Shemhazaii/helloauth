@@ -110,6 +110,9 @@ helloauth:
       cookie-name: HELLOAUTH_MFA_DEV
       cookie-secret: dev-mfa-cookie-secret-change-in-prod
       max-code-attempts: 5
+      # DEV ONLY: fixed AES-256 key for encrypting TOTP secrets at rest.
+      # Prod uses HELLOAUTH_MFA_ENCRYPTION_KEY from the k8s Secret.
+      encryption-key: "/v1ZRI79J7gfzcFVaSsDUT2SnCGJiv5mYwOBYpE/WCg="
   alerts:
     enabled: true
     admin-emails: ["admin@helloauth.local"]
