@@ -31,15 +31,18 @@ import java.util.UUID;
 /**
  * QR pairing for the authenticator app. A logged-in web user generates a
  * short-lived single-use code; scanning it redeems it for a device row
- * plus a long-lived device JWT (sub = user id, same signing key as SAS, so
- * the resource-server chains accept it). Push approval remains a second
- * factor, so pairing requires MFA to already be enabled.
+ * plus a non-expiring device JWT (sub = user id, same signing key as SAS,
+ * so the resource-server chains accept it). Pairing itself is the
+ * second-factor enrollment: push approval gates logins for paired
+ * devices, with or without TOTP. Trust lasts until the device is
+ * revoked or unpaired.
  */
 @Service
 public class MfaPairingService {
 
     private static final Duration CODE_TTL = Duration.ofMinutes(10);
-    private static final Duration DEVICE_JWT_TTL = Duration.ofDays(30);
+    // Device JWTs do not expire: trust lasts until the device is
+    // revoked or unpaired (mirrors IBM Verify-style authenticators).
 
     private final MfaPairingCodeRepository pairingCodeRepository;
     private final MfaDeviceService deviceService;
@@ -98,13 +101,13 @@ public class MfaPairingService {
                         .subject(user.getId().toString())
                         .audience(java.util.List.of("helloauth-authenticator"))
                         .issuedAt(Instant.now())
-                        .expiresAt(Instant.now().plus(DEVICE_JWT_TTL))
                         .build())).getTokenValue();
         auditService.record(
                 AuditService.DEVICE_PAIRED, AuditService.SUCCESS,
                 user.getUsername(), null, "Authenticator paired: " + device.getId());
-        return new RedeemResult(token, Instant.now().plus(DEVICE_JWT_TTL).toString(),
-                device.getId(), user.getUsername());
+        // expiresAt is null: the device JWT carries no exp claim; trust
+        // lasts until the device is revoked or unpaired.
+        return new RedeemResult(token, null, device.getId(), user.getUsername());
     }
 
     private String randomCode() {
