@@ -129,7 +129,9 @@ helloauth:
       ip-window: 10m
     mfa:
       enabled: true
-      enforce-role: ""            # blank = every user may enroll
+      # Prod posture: only ADMIN may enroll (login-side challenge still
+      # applies to everyone already enrolled, whatever their role).
+      enforce-role: "ADMIN"
       code-length: 6
       time-step: 30
       allowed-past-steps: 1
