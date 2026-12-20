@@ -27,6 +27,7 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -105,6 +106,53 @@ class MfaIntegrationTest {
                 String.class, admin.getId());
         assertThat(stored).startsWith("enc:v1:").isNotEqualTo(handedToClient);
         assertThat(stored).doesNotContain(handedToClient);
+    }
+
+    @Test
+    void rememberDeviceRegistersServerSideTrustAndRevocationWorks() throws Exception {
+        MvcResult enroll = mockMvc.perform(
+                        post("/api/v1/account/mfa/enroll").with(userJwt(admin)))
+                .andExpect(status().isOk()).andReturn();
+        String secret = objectMapper.readTree(
+                enroll.getResponse().getContentAsString()).get("secret").asText();
+        mockMvc.perform(post("/api/v1/account/mfa/enroll/confirm").with(userJwt(admin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"code\":\"" + mfaService.currentCode(secret) + "\"}"))
+                .andExpect(status().isOk());
+
+        // Login with "remember this device"
+        MockHttpSession session = new MockHttpSession();
+        mockMvc.perform(post("/login").session(session).with(csrf())
+                        .param("username", admin.getUsername())
+                        .param("password", "Test-Pass-123"))
+                .andExpect(redirectedUrl("http://localhost:3000/mfa"));
+        mockMvc.perform(post("/mfa").session(session).with(csrf())
+                        .param("code", mfaService.currentCode(secret))
+                        .param("remember", "on"))
+                .andExpect(redirectedUrl("/"));
+
+        Integer active = jdbcTemplate.queryForObject(
+                "select count(*) from trusted_devices where user_id = ? and revoked_at is null",
+                Integer.class, admin.getId());
+        assertThat(active).isEqualTo(1);
+
+        // List via the account API, then revoke it
+        MvcResult list = mockMvc.perform(
+                        get("/api/v1/account/mfa/devices").with(userJwt(admin)))
+                .andExpect(status().isOk()).andReturn();
+        JsonNode devices = objectMapper.readTree(list.getResponse().getContentAsString());
+        assertThat(devices.size()).isEqualTo(1);
+        String deviceId = devices.get(0).get("id").asText();
+        mockMvc.perform(delete("/api/v1/account/mfa/devices/" + deviceId).with(userJwt(admin)))
+                .andExpect(status().isNoContent());
+
+        Integer revoked = jdbcTemplate.queryForObject(
+                "select count(*) from trusted_devices where user_id = ? and revoked_at is not null",
+                Integer.class, admin.getId());
+        assertThat(revoked).isEqualTo(1);
+        mockMvc.perform(get("/api/v1/account/mfa/devices").with(userJwt(admin)))
+                .andExpect(jsonPath("$").isArray())
+                .andExpect(jsonPath("$.length()").value(0));
     }
 
     @Test

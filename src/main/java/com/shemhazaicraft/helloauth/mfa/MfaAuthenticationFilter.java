@@ -2,6 +2,7 @@ package com.shemhazaicraft.helloauth.mfa;
 
 import com.shemhazaicraft.helloauth.audit.AuditService;
 import com.shemhazaicraft.helloauth.configs.MfaProperties;
+import com.shemhazaicraft.helloauth.user.UserRepository;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -31,12 +32,16 @@ public class MfaAuthenticationFilter extends AbstractAuthenticationProcessingFil
     private final MfaProperties properties;
     private final AuditService auditService;
     private final TrustedDeviceCookieService trustedCookies;
+    private final TrustedDeviceService trustedDevices;
+    private final UserRepository userRepository;
 
     public MfaAuthenticationFilter(
             AuthenticationManager authenticationManager,
             MfaProperties properties,
             AuditService auditService,
-            TrustedDeviceCookieService trustedCookies
+            TrustedDeviceCookieService trustedCookies,
+            TrustedDeviceService trustedDevices,
+            UserRepository userRepository
     ) {
         super(PathPatternRequestMatcher.pathPattern(
                 org.springframework.http.HttpMethod.POST, "/mfa"));
@@ -44,6 +49,8 @@ public class MfaAuthenticationFilter extends AbstractAuthenticationProcessingFil
         this.properties = properties;
         this.auditService = auditService;
         this.trustedCookies = trustedCookies;
+        this.trustedDevices = trustedDevices;
+        this.userRepository = userRepository;
     }
 
     @Override
@@ -98,10 +105,12 @@ public class MfaAuthenticationFilter extends AbstractAuthenticationProcessingFil
             );
         }
         if (properties.rememberDeviceEnabled() && token.isRememberDevice()) {
-            response.addHeader(
-                    HttpHeaders.SET_COOKIE,
-                    trustedCookies.create(token.getUsername()).toString()
-            );
+            TrustedDeviceCookieService.Issued issued = trustedCookies.issue(token.getUsername());
+            userRepository.findByUsername(token.getUsername()).ifPresent(user ->
+                    trustedDevices.register(user, issued.deviceId(),
+                            request.getHeader(HttpHeaders.USER_AGENT),
+                            request.getRemoteAddr()));
+            response.addHeader(HttpHeaders.SET_COOKIE, issued.cookie().toString());
         }
 
         // Persist a standard UsernamePasswordAuthenticationToken, NOT the

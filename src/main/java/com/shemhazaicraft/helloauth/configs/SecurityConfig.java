@@ -8,6 +8,7 @@ import com.shemhazaicraft.helloauth.mfa.MfaAuthenticationProvider;
 import com.shemhazaicraft.helloauth.mfa.MfaAwareAuthenticationSuccessHandler;
 import com.shemhazaicraft.helloauth.mfa.MfaSecretCipher;
 import com.shemhazaicraft.helloauth.mfa.MfaSecretRepository;
+import com.shemhazaicraft.helloauth.mfa.TrustedDeviceService;
 import com.shemhazaicraft.helloauth.mfa.MfaService;
 import com.shemhazaicraft.helloauth.mfa.TrustedDeviceCookieService;
 import com.shemhazaicraft.helloauth.audit.AuditService;
@@ -230,6 +231,7 @@ public class SecurityConfig {
             MfaProperties mfaProperties,
             AuditService auditService,
             TrustedDeviceCookieService trustedCookies,
+            TrustedDeviceService trustedDevices,
             @Value("${helloauth.web-home-url:/}") String webHomeUrl
     ) {
         // Dedicated ProviderManager: keeping MfaAuthenticationProvider out of
@@ -238,7 +240,8 @@ public class SecurityConfig {
                 new ProviderManager(new MfaAuthenticationProvider(
                         userRepository, mfaService, mfaSecretRepository, mfaSecretCipher));
         MfaAuthenticationFilter filter = new MfaAuthenticationFilter(
-                mfaManager, mfaProperties, auditService, trustedCookies);
+                mfaManager, mfaProperties, auditService, trustedCookies,
+                trustedDevices, userRepository);
         // Raw-registered filters get no shared-object wiring: set the pieces
         // the configurer would normally provide.
         filter.setSecurityContextRepository(new HttpSessionSecurityContextRepository());

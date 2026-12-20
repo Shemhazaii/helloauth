@@ -33,6 +33,7 @@ public class MfaAwareAuthenticationSuccessHandler implements AuthenticationSucce
     private final UserRepository userRepository;
     private final MfaProperties properties;
     private final TrustedDeviceCookieService trustedCookies;
+    private final TrustedDeviceService trustedDevices;
     private final AuditService auditService;
     private final String webMfaUrl;
 
@@ -40,6 +41,7 @@ public class MfaAwareAuthenticationSuccessHandler implements AuthenticationSucce
             UserRepository userRepository,
             MfaProperties properties,
             TrustedDeviceCookieService trustedCookies,
+            TrustedDeviceService trustedDevices,
             AuditService auditService,
             @Value("${helloauth.web-mfa-url:http://localhost:3000/mfa}") String webMfaUrl,
             @Value("${helloauth.web-home-url:/}") String webHomeUrl
@@ -47,6 +49,7 @@ public class MfaAwareAuthenticationSuccessHandler implements AuthenticationSucce
         this.userRepository = userRepository;
         this.properties = properties;
         this.trustedCookies = trustedCookies;
+        this.trustedDevices = trustedDevices;
         this.auditService = auditService;
         this.webMfaUrl = webMfaUrl;
         // Direct sign-ins from the hosted /login page have no saved OAuth
@@ -74,14 +77,18 @@ public class MfaAwareAuthenticationSuccessHandler implements AuthenticationSucce
         }
 
         String cookieValue = readCookie(request, properties.cookieName());
-        if (properties.rememberDeviceEnabled()
-                && trustedCookies.verify(cookieValue, authentication.getName())) {
+        boolean trusted = properties.rememberDeviceEnabled()
+                && trustedCookies.parse(cookieValue, authentication.getName())
+                        .map(deviceId -> trustedDevices.isTrusted(
+                                authentication.getName(), deviceId))
+                        .orElse(false);
+        if (trusted) {
             auditService.record(
                     AuditService.MFA_SKIPPED_TRUSTED,
                     AuditService.SUCCESS,
                     authentication.getName(),
                     null,
-                    "MFA skipped: trusted device cookie accepted"
+                    "MFA skipped: server-side trusted device accepted"
             );
             delegate.onAuthenticationSuccess(request, response, authentication);
             return;

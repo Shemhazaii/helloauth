@@ -52,6 +52,7 @@ public class AuditService {
     public static final String MFA_FAILURE = "MFA_FAILURE";
     public static final String MFA_RECOVERY_USED = "MFA_RECOVERY_USED";
     public static final String MFA_SKIPPED_TRUSTED = "MFA_SKIPPED_TRUSTED";
+    public static final String TRUSTED_DEVICE_REVOKED = "TRUSTED_DEVICE_REVOKED";
 
     public static final String SUCCESS = "SUCCESS";
     public static final String FAILURE = "FAILURE";

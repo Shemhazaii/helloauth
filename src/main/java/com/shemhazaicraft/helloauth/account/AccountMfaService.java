@@ -9,6 +9,7 @@ import com.shemhazaicraft.helloauth.mfa.MfaSecret;
 import com.shemhazaicraft.helloauth.mfa.MfaSecretCipher;
 import com.shemhazaicraft.helloauth.mfa.MfaSecretRepository;
 import com.shemhazaicraft.helloauth.mfa.MfaService;
+import com.shemhazaicraft.helloauth.mfa.TrustedDeviceService;
 import com.shemhazaicraft.helloauth.user.User;
 import com.shemhazaicraft.helloauth.user.UserRepository;
 import org.springframework.http.HttpStatus;
@@ -33,6 +34,7 @@ public class AccountMfaService {
     private final MfaSecretRepository mfaSecretRepository;
     private final MfaService mfaService;
     private final MfaSecretCipher mfaSecretCipher;
+    private final TrustedDeviceService trustedDevices;
     private final MfaProperties properties;
     private final AuditService auditService;
 
@@ -41,6 +43,7 @@ public class AccountMfaService {
             MfaSecretRepository mfaSecretRepository,
             MfaService mfaService,
             MfaSecretCipher mfaSecretCipher,
+            TrustedDeviceService trustedDevices,
             MfaProperties properties,
             AuditService auditService
     ) {
@@ -48,6 +51,7 @@ public class AccountMfaService {
         this.mfaSecretRepository = mfaSecretRepository;
         this.mfaService = mfaService;
         this.mfaSecretCipher = mfaSecretCipher;
+        this.trustedDevices = trustedDevices;
         this.properties = properties;
         this.auditService = auditService;
     }
@@ -110,6 +114,9 @@ public class AccountMfaService {
         requireValidCode(user, code);
 
         mfaSecretRepository.deleteByUser(user);
+        // Trust must not outlive enrollment: every remember-device cookie
+        // for this user stops working immediately.
+        trustedDevices.revokeAll(user);
         user.setMfaEnabled(false);
         user.setMfaRecoveryCodes(null);
         userRepository.save(user);
