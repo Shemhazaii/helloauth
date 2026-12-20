@@ -35,6 +35,7 @@ public class MfaAwareAuthenticationSuccessHandler implements AuthenticationSucce
     private final TrustedDeviceCookieService trustedCookies;
     private final TrustedDeviceService trustedDevices;
     private final MfaPushService pushService;
+    private final MfaDeviceRepository deviceRepository;
     private final AuditService auditService;
     private final String webMfaUrl;
 
@@ -44,6 +45,7 @@ public class MfaAwareAuthenticationSuccessHandler implements AuthenticationSucce
             TrustedDeviceCookieService trustedCookies,
             TrustedDeviceService trustedDevices,
             MfaPushService pushService,
+            MfaDeviceRepository deviceRepository,
             AuditService auditService,
             @Value("${helloauth.web-mfa-url:http://localhost:3000/mfa}") String webMfaUrl,
             @Value("${helloauth.web-home-url:/}") String webHomeUrl
@@ -53,6 +55,7 @@ public class MfaAwareAuthenticationSuccessHandler implements AuthenticationSucce
         this.trustedCookies = trustedCookies;
         this.trustedDevices = trustedDevices;
         this.pushService = pushService;
+        this.deviceRepository = deviceRepository;
         this.auditService = auditService;
         this.webMfaUrl = webMfaUrl;
         // Direct sign-ins from the hosted /login page have no saved OAuth
@@ -74,7 +77,12 @@ public class MfaAwareAuthenticationSuccessHandler implements AuthenticationSucce
         }
 
         User user = userRepository.findByUsername(authentication.getName()).orElse(null);
-        if (user == null || !user.isMfaEnabled()) {
+        // A second factor is required when the user enrolled TOTP or
+        // paired an authenticator phone. Device-only users get a
+        // push-approval challenge instead of a code form.
+        if (user == null
+                || (!user.isMfaEnabled()
+                        && !deviceRepository.existsByUserAndRevokedAtIsNull(user))) {
             delegate.onAuthenticationSuccess(request, response, authentication);
             return;
         }

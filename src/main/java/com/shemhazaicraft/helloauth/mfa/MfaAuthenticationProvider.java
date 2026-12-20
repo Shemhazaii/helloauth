@@ -23,16 +23,19 @@ public class MfaAuthenticationProvider implements AuthenticationProvider {
     private final MfaSecretRepository mfaSecretRepository;
     private final MfaSecretCipher mfaSecretCipher;
     private final MfaPushService pushService;
+    private final MfaDeviceRepository deviceRepository;
 
     public MfaAuthenticationProvider(UserRepository userRepository, MfaService mfaService,
                                      MfaSecretRepository mfaSecretRepository,
                                      MfaSecretCipher mfaSecretCipher,
-                                     MfaPushService pushService) {
+                                     MfaPushService pushService,
+                                     MfaDeviceRepository deviceRepository) {
         this.userRepository = userRepository;
         this.mfaService = mfaService;
         this.mfaSecretRepository = mfaSecretRepository;
         this.mfaSecretCipher = mfaSecretCipher;
         this.pushService = pushService;
+        this.deviceRepository = deviceRepository;
     }
 
     @Override
@@ -42,13 +45,21 @@ public class MfaAuthenticationProvider implements AuthenticationProvider {
         User user = userRepository.findByUsername(token.getUsername())
                 .orElseThrow(() -> new BadCredentialsException("Invalid authentication code"));
 
-        if (!user.isMfaEnabled()
+        boolean pushApproval = token.getPushChallengeId() != null
+                && !token.getPushChallengeId().isBlank();
+        if (pushApproval) {
+            // Device-only second factor: a paired authenticator phone
+            // is enough; TOTP enrollment is not required for this path.
+            if (!deviceRepository.existsByUserAndRevokedAtIsNull(user)) {
+                throw new BadCredentialsException("MFA not enrolled");
+            }
+        } else if (!user.isMfaEnabled()
                 || mfaSecretRepository.findByUserAndConfirmedTrueOrderByCreatedAtAsc(user).isEmpty()) {
             throw new BadCredentialsException("MFA not enrolled");
         }
 
         boolean recoveryUsed = false;
-        if (token.getPushChallengeId() != null && !token.getPushChallengeId().isBlank()) {
+        if (pushApproval) {
             // Push approval: the challenge must be approved for THIS session
             // and is consumed on redemption. The OTT factor models the
             // one-time approval as the second factor, same as a TOTP code.

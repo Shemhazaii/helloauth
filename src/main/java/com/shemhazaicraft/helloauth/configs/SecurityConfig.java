@@ -5,6 +5,7 @@ import com.shemhazaicraft.helloauth.configs.AlertProperties;
 import com.shemhazaicraft.helloauth.configs.MfaProperties;
 import com.shemhazaicraft.helloauth.mfa.MfaAuthenticationFilter;
 import com.shemhazaicraft.helloauth.mfa.MfaAuthenticationProvider;
+import com.shemhazaicraft.helloauth.mfa.MfaDeviceRepository;
 import com.shemhazaicraft.helloauth.mfa.MfaAwareAuthenticationSuccessHandler;
 import com.shemhazaicraft.helloauth.mfa.MfaPushService;
 import com.shemhazaicraft.helloauth.mfa.MfaSecretCipher;
@@ -258,6 +259,7 @@ public class SecurityConfig {
             AuditService auditService,
             TrustedDeviceCookieService trustedCookies,
             TrustedDeviceService trustedDevices,
+            MfaDeviceRepository mfaDeviceRepository,
             @Value("${helloauth.web-home-url:/}") String webHomeUrl
     ) {
         // Dedicated ProviderManager: keeping MfaAuthenticationProvider out of
@@ -265,7 +267,7 @@ public class SecurityConfig {
         ProviderManager mfaManager =
                 new ProviderManager(new MfaAuthenticationProvider(
                         userRepository, mfaService, mfaSecretRepository, mfaSecretCipher,
-                        mfaPushService));
+                        mfaPushService, mfaDeviceRepository));
         MfaAuthenticationFilter filter = new MfaAuthenticationFilter(
                 mfaManager, mfaProperties, auditService, trustedCookies,
                 trustedDevices, userRepository);

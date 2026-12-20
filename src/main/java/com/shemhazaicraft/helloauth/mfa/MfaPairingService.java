@@ -70,10 +70,8 @@ public class MfaPairingService {
 
     @Transactional
     public PairingCodeResult generate(User user) {
-        if (!user.isMfaEnabled()) {
-            throw new ResponseStatusException(
-                    HttpStatus.CONFLICT, "Enable two-factor authentication before pairing");
-        }
+        // Pairing itself is the second-factor enrollment: a paired phone
+        // gates logins via push approval, with or without TOTP.
         pairingCodeRepository.deleteByUser(user);
         String code = randomCode();
         Instant expiresAt = Instant.now().plus(CODE_TTL);
@@ -90,10 +88,6 @@ public class MfaPairingService {
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.UNAUTHORIZED, "Invalid or expired pairing code"));
         User user = pairing.getUser();
-        if (!user.isMfaEnabled()) {
-            throw new ResponseStatusException(
-                    HttpStatus.CONFLICT, "MFA is no longer enabled for this account");
-        }
         pairing.setUsedAt(Instant.now());
         pairingCodeRepository.save(pairing);
 

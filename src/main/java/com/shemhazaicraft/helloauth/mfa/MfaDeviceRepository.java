@@ -13,5 +13,7 @@ public interface MfaDeviceRepository extends JpaRepository<MfaDevice, UUID> {
 
     List<MfaDevice> findByUserAndRevokedAtIsNullOrderByCreatedAtDesc(User user);
 
+    boolean existsByUserAndRevokedAtIsNull(User user);
+
     void deleteByUser(User user);
 }
