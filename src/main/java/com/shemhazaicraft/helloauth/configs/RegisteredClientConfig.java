@@ -93,7 +93,7 @@ public class RegisteredClientConfig {
             RegisteredClientRepository repository
     ) {
         ensureFirstPartyUri(repository, "hello-auth-nextjs",
-                webBaseUrl + "/auth/callback", null);
+                webBaseUrl + "/auth/callback", webBaseUrl);
         ensureFirstPartyUri(repository, "helloauth-account",
                 accountCenterUrl + "/api/auth/callback/helloauth", accountCenterUrl);
     }
