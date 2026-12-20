@@ -34,6 +34,7 @@ public class MfaAwareAuthenticationSuccessHandler implements AuthenticationSucce
     private final MfaProperties properties;
     private final TrustedDeviceCookieService trustedCookies;
     private final TrustedDeviceService trustedDevices;
+    private final MfaPushService pushService;
     private final AuditService auditService;
     private final String webMfaUrl;
 
@@ -42,6 +43,7 @@ public class MfaAwareAuthenticationSuccessHandler implements AuthenticationSucce
             MfaProperties properties,
             TrustedDeviceCookieService trustedCookies,
             TrustedDeviceService trustedDevices,
+            MfaPushService pushService,
             AuditService auditService,
             @Value("${helloauth.web-mfa-url:http://localhost:3000/mfa}") String webMfaUrl,
             @Value("${helloauth.web-home-url:/}") String webHomeUrl
@@ -50,6 +52,7 @@ public class MfaAwareAuthenticationSuccessHandler implements AuthenticationSucce
         this.properties = properties;
         this.trustedCookies = trustedCookies;
         this.trustedDevices = trustedDevices;
+        this.pushService = pushService;
         this.auditService = auditService;
         this.webMfaUrl = webMfaUrl;
         // Direct sign-ins from the hosted /login page have no saved OAuth
@@ -99,6 +102,17 @@ public class MfaAwareAuthenticationSuccessHandler implements AuthenticationSucce
                 MfaAuthenticationFilter.PENDING_ATTR,
                 new PendingMfa(user.getUsername(), Instant.now(), 0)
         );
+        // Offer the push-approval path alongside the TOTP form: the
+        // authenticator app polls for this challenge and the /mfa page
+        // auto-submits once it is approved. Failure here must never block
+        // the code path, so it is best-effort.
+        try {
+            pushService.createChallenge(
+                    user, session.getId(), request.getRemoteAddr(),
+                    request.getHeader("User-Agent"));
+        } catch (RuntimeException ex) {
+            // Logged inside the sender/service; TOTP form still works.
+        }
         // Downgrade: this session is not authenticated until the code passes.
         SecurityContextHolder.clearContext();
         session.removeAttribute(

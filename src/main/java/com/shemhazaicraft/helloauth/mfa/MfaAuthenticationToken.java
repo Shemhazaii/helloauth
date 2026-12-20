@@ -14,6 +14,7 @@ public class MfaAuthenticationToken extends AbstractAuthenticationToken {
 
     private final String username;
     private final String code;
+    private String pushChallengeId;
     private boolean rememberDevice;
     private boolean recoveryUsed;
 
@@ -45,6 +46,14 @@ public class MfaAuthenticationToken extends AbstractAuthenticationToken {
 
     public String getCode() {
         return code;
+    }
+
+    public String getPushChallengeId() {
+        return pushChallengeId;
+    }
+
+    public void setPushChallengeId(String pushChallengeId) {
+        this.pushChallengeId = pushChallengeId;
     }
 
     public boolean isRememberDevice() {

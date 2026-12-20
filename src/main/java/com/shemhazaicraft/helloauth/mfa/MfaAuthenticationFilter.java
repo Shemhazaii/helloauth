@@ -71,6 +71,7 @@ public class MfaAuthenticationFilter extends AbstractAuthenticationProcessingFil
         String code = request.getParameter("code");
         MfaAuthenticationToken token =
                 MfaAuthenticationToken.unauthenticated(pending.username(), code == null ? "" : code);
+        token.setPushChallengeId(request.getParameter("pushChallengeId"));
         token.setRememberDevice("on".equals(request.getParameter("remember")));
         // Must set details: ProviderManager copies them onto the result, and
         // JwtGenerator requires WebAuthenticationDetails (which carries

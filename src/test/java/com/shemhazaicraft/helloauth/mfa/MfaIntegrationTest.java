@@ -209,6 +209,60 @@ class MfaIntegrationTest {
     }
 
     @Test
+    void pushApprovalCompletesLoginWithoutTotpCode() throws Exception {
+        MvcResult enroll = mockMvc.perform(
+                        post("/api/v1/account/mfa/enroll").with(userJwt(admin)))
+                .andExpect(status().isOk()).andReturn();
+        String secret = objectMapper.readTree(
+                enroll.getResponse().getContentAsString()).get("secret").asText();
+        mockMvc.perform(post("/api/v1/account/mfa/enroll/confirm").with(userJwt(admin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"code\":\"" + mfaService.currentCode(secret) + "\"}"))
+                .andExpect(status().isOk());
+
+        // Pair an authenticator device
+        String deviceSecret = "test-device-secret-" + System.nanoTime();
+        mockMvc.perform(post("/api/v1/mfa/devices").with(userJwt(admin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"deviceSecret\":\"" + deviceSecret
+                                + "\",\"deviceName\":\"Test Phone\",\"pushToken\":\"dummy\"}"))
+                .andExpect(status().isCreated());
+
+        // Password step creates a pending push challenge for this session
+        MockHttpSession session = new MockHttpSession();
+        mockMvc.perform(post("/login").session(session).with(csrf())
+                        .param("username", admin.getUsername())
+                        .param("password", "Test-Pass-123"))
+                .andExpect(redirectedUrl("http://localhost:3000/mfa"));
+        String challengeId = jdbcTemplate.queryForObject(
+                "select id from mfa_push_challenges where session_id = ?",
+                String.class, session.getId());
+
+        // Wrong device secret cannot approve
+        mockMvc.perform(post("/api/v1/mfa/push-challenges/" + challengeId + "/approve")
+                        .with(userJwt(admin)).header("X-Device-Secret", "wrong"))
+                .andExpect(status().isUnauthorized());
+
+        // App approves with the device secret
+        mockMvc.perform(post("/api/v1/mfa/push-challenges/" + challengeId + "/approve")
+                        .with(userJwt(admin)).header("X-Device-Secret", deviceSecret))
+                .andExpect(status().isOk());
+
+        // Browser redeems the approval: no TOTP code submitted
+        mockMvc.perform(post("/mfa").session(session).with(csrf())
+                        .param("pushChallengeId", challengeId))
+                .andExpect(redirectedUrl("/"));
+        assertThat(session.getAttribute(MfaAuthenticationFilter.PENDING_ATTR)).isNull();
+        assertThat(session.getAttribute("SPRING_SECURITY_CONTEXT")).isNotNull();
+
+        // Approval is single-use: replaying it must fail (pending marker
+        // is gone, so the filter bounces to the login page).
+        mockMvc.perform(post("/mfa").session(session).with(csrf())
+                        .param("pushChallengeId", challengeId))
+                .andExpect(redirectedUrl("/login?error"));
+    }
+
+    @Test
     void adminEnrollsAndCanLogInWithTotp() throws Exception {
         // Status before enrollment
         mockMvc.perform(get("/api/v1/account/mfa/status").with(userJwt(admin)))

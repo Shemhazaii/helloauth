@@ -6,6 +6,7 @@ import com.shemhazaicraft.helloauth.configs.MfaProperties;
 import com.shemhazaicraft.helloauth.mfa.MfaAuthenticationFilter;
 import com.shemhazaicraft.helloauth.mfa.MfaAuthenticationProvider;
 import com.shemhazaicraft.helloauth.mfa.MfaAwareAuthenticationSuccessHandler;
+import com.shemhazaicraft.helloauth.mfa.MfaPushService;
 import com.shemhazaicraft.helloauth.mfa.MfaSecretCipher;
 import com.shemhazaicraft.helloauth.mfa.MfaSecretRepository;
 import com.shemhazaicraft.helloauth.mfa.TrustedDeviceService;
@@ -155,7 +156,7 @@ public class SecurityConfig {
                         sc.securityContextRepository(new HttpSessionSecurityContextRepository()))
                 .authorizeHttpRequests(authorize ->
                         authorize
-                                .requestMatchers("/login", "/mfa", "/api/csrf",
+                                .requestMatchers("/login", "/mfa", "/mfa/status", "/api/csrf",
                                         // Issuer root redirects to the web
                                         // login page (exact "/" only;
                                         // everything else stays authenticated).
@@ -228,6 +229,7 @@ public class SecurityConfig {
             MfaService mfaService,
             MfaSecretRepository mfaSecretRepository,
             MfaSecretCipher mfaSecretCipher,
+            MfaPushService mfaPushService,
             MfaProperties mfaProperties,
             AuditService auditService,
             TrustedDeviceCookieService trustedCookies,
@@ -238,7 +240,8 @@ public class SecurityConfig {
         // the global one so form login's dao auth stays intact.
         ProviderManager mfaManager =
                 new ProviderManager(new MfaAuthenticationProvider(
-                        userRepository, mfaService, mfaSecretRepository, mfaSecretCipher));
+                        userRepository, mfaService, mfaSecretRepository, mfaSecretCipher,
+                        mfaPushService));
         MfaAuthenticationFilter filter = new MfaAuthenticationFilter(
                 mfaManager, mfaProperties, auditService, trustedCookies,
                 trustedDevices, userRepository);

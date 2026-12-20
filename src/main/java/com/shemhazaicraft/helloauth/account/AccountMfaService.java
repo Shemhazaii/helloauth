@@ -6,6 +6,7 @@ import com.shemhazaicraft.helloauth.account.dto.MfaStatusResponse;
 import com.shemhazaicraft.helloauth.audit.AuditService;
 import com.shemhazaicraft.helloauth.configs.MfaProperties;
 import com.shemhazaicraft.helloauth.mfa.MfaSecret;
+import com.shemhazaicraft.helloauth.mfa.MfaDeviceRepository;
 import com.shemhazaicraft.helloauth.mfa.MfaSecretCipher;
 import com.shemhazaicraft.helloauth.mfa.MfaSecretRepository;
 import com.shemhazaicraft.helloauth.mfa.MfaService;
@@ -32,6 +33,7 @@ public class AccountMfaService {
 
     private final UserRepository userRepository;
     private final MfaSecretRepository mfaSecretRepository;
+    private final MfaDeviceRepository mfaDeviceRepository;
     private final MfaService mfaService;
     private final MfaSecretCipher mfaSecretCipher;
     private final TrustedDeviceService trustedDevices;
@@ -41,6 +43,7 @@ public class AccountMfaService {
     public AccountMfaService(
             UserRepository userRepository,
             MfaSecretRepository mfaSecretRepository,
+            MfaDeviceRepository mfaDeviceRepository,
             MfaService mfaService,
             MfaSecretCipher mfaSecretCipher,
             TrustedDeviceService trustedDevices,
@@ -49,6 +52,7 @@ public class AccountMfaService {
     ) {
         this.userRepository = userRepository;
         this.mfaSecretRepository = mfaSecretRepository;
+        this.mfaDeviceRepository = mfaDeviceRepository;
         this.mfaService = mfaService;
         this.mfaSecretCipher = mfaSecretCipher;
         this.trustedDevices = trustedDevices;
@@ -114,6 +118,7 @@ public class AccountMfaService {
         requireValidCode(user, code);
 
         mfaSecretRepository.deleteByUser(user);
+        mfaDeviceRepository.deleteByUser(user);
         // Trust must not outlive enrollment: every remember-device cookie
         // for this user stops working immediately.
         trustedDevices.revokeAll(user);

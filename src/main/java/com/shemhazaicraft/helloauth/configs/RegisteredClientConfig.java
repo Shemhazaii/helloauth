@@ -77,6 +77,7 @@ public class RegisteredClientConfig {
         createAccountCenter(repository);
         createOpenWebUi(repository);
         createPostman(repository);
+        createHelloAuthAuthenticator(repository);
 
         healSessionPolicy(repository);
         healFirstPartyRedirectUris(repository);
@@ -386,6 +387,44 @@ public class RegisteredClientConfig {
         repository.save(client);
     }
 
+
+    private void createHelloAuthAuthenticator(
+            RegisteredClientRepository repository
+    ) {
+        if (repository.findByClientId("helloauth-authenticator") != null) {
+            return;
+        }
+
+        // Native authenticator app: public PKCE client, Custom Tab login,
+        // deep-link callback. Tokens are exchanged by the app itself.
+        RegisteredClient client = RegisteredClient
+                .withId(UUID.randomUUID().toString())
+                .clientId("helloauth-authenticator")
+                .clientName("HelloAuth Authenticator")
+                .clientAuthenticationMethod(
+                        ClientAuthenticationMethod.NONE
+                )
+                .authorizationGrantType(
+                        AuthorizationGrantType.AUTHORIZATION_CODE
+                )
+                .authorizationGrantType(
+                        AuthorizationGrantType.REFRESH_TOKEN
+                )
+                .redirectUri("helloauth://oauth2redirect")
+                .scope(OidcScopes.OPENID)
+                .scope(OidcScopes.PROFILE)
+                .scope("offline_access")
+                .tokenSettings(defaultTokenSettings())
+                .clientSettings(
+                        ClientSettings.builder()
+                                .requireProofKey(true)
+                                .requireAuthorizationConsent(true)
+                                .build()
+                )
+                .build();
+
+        repository.save(client);
+    }
 
     private void createPostman(
             RegisteredClientRepository repository

@@ -22,14 +22,17 @@ public class MfaAuthenticationProvider implements AuthenticationProvider {
     private final MfaService mfaService;
     private final MfaSecretRepository mfaSecretRepository;
     private final MfaSecretCipher mfaSecretCipher;
+    private final MfaPushService pushService;
 
     public MfaAuthenticationProvider(UserRepository userRepository, MfaService mfaService,
                                      MfaSecretRepository mfaSecretRepository,
-                                     MfaSecretCipher mfaSecretCipher) {
+                                     MfaSecretCipher mfaSecretCipher,
+                                     MfaPushService pushService) {
         this.userRepository = userRepository;
         this.mfaService = mfaService;
         this.mfaSecretRepository = mfaSecretRepository;
         this.mfaSecretCipher = mfaSecretCipher;
+        this.pushService = pushService;
     }
 
     @Override
@@ -45,20 +48,42 @@ public class MfaAuthenticationProvider implements AuthenticationProvider {
         }
 
         boolean recoveryUsed = false;
-        boolean totpOk = mfaSecretRepository
-                .findByUserAndConfirmedTrueOrderByCreatedAtAsc(user).stream()
-                .map(secret -> mfaSecretCipher.decryptOrPlaintext(secret.getSecret()))
-                .anyMatch(plaintext -> mfaService.verifyCode(plaintext, token.getCode()));
-        if (!totpOk) {
-            List<String> stored = mfaService.readStoredCodes(user.getMfaRecoveryCodes());
-            int index = mfaService.matchRecoveryCode(stored, token.getCode());
-            if (index < 0) {
+        if (token.getPushChallengeId() != null && !token.getPushChallengeId().isBlank()) {
+            // Push approval: the challenge must be approved for THIS session
+            // and is consumed on redemption. The OTT factor models the
+            // one-time approval as the second factor, same as a TOTP code.
+            String sessionId = token.getDetails() instanceof
+                    org.springframework.security.web.authentication.WebAuthenticationDetails details
+                    ? details.getSessionId() : null;
+            boolean approved = sessionId != null;
+            if (approved) {
+                try {
+                    approved = pushService.redeemForSession(
+                            java.util.UUID.fromString(token.getPushChallengeId()),
+                            sessionId, token.getUsername());
+                } catch (IllegalArgumentException ex) {
+                    approved = false;
+                }
+            }
+            if (!approved) {
                 throw new BadCredentialsException("Invalid authentication code");
             }
-            stored.remove(index);
-            user.setMfaRecoveryCodes(mfaService.writeStoredCodes(stored));
-            userRepository.save(user);
-            recoveryUsed = true;
+        } else {
+            boolean totpOk = mfaSecretRepository
+                    .findByUserAndConfirmedTrueOrderByCreatedAtAsc(user).stream()
+                    .map(secret -> mfaSecretCipher.decryptOrPlaintext(secret.getSecret()))
+                    .anyMatch(plaintext -> mfaService.verifyCode(plaintext, token.getCode()));
+            if (!totpOk) {
+                List<String> stored = mfaService.readStoredCodes(user.getMfaRecoveryCodes());
+                int index = mfaService.matchRecoveryCode(stored, token.getCode());
+                if (index < 0) {
+                    throw new BadCredentialsException("Invalid authentication code");
+                }
+                stored.remove(index);
+                user.setMfaRecoveryCodes(mfaService.writeStoredCodes(stored));
+                userRepository.save(user);
+                recoveryUsed = true;
+            }
         }
 
         // SS7 JwtGenerator derives authenticationTime from FactorGrantedAuthority
