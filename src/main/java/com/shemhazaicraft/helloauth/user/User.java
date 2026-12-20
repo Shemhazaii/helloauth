@@ -62,13 +62,9 @@ public class User {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
-    // MFA (TOTP)
+    // MFA (TOTP): secrets live in the mfa_secrets table, one row per device.
     @Column(name = "mfa_enabled", nullable = false)
     private boolean mfaEnabled = false;
-
-    // AES-256-GCM ciphertext (enc:v1: prefix + base64), not a raw secret.
-    @Column(name = "mfa_secret", length = 256)
-    private String mfaSecret;
 
     @Column(name = "mfa_recovery_codes", columnDefinition = "text")
     private String mfaRecoveryCodes; // JSON array of hashed recovery codes

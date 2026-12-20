@@ -7,6 +7,7 @@ import com.shemhazaicraft.helloauth.mfa.MfaAuthenticationFilter;
 import com.shemhazaicraft.helloauth.mfa.MfaAuthenticationProvider;
 import com.shemhazaicraft.helloauth.mfa.MfaAwareAuthenticationSuccessHandler;
 import com.shemhazaicraft.helloauth.mfa.MfaSecretCipher;
+import com.shemhazaicraft.helloauth.mfa.MfaSecretRepository;
 import com.shemhazaicraft.helloauth.mfa.MfaService;
 import com.shemhazaicraft.helloauth.mfa.TrustedDeviceCookieService;
 import com.shemhazaicraft.helloauth.audit.AuditService;
@@ -224,6 +225,7 @@ public class SecurityConfig {
     public MfaAuthenticationFilter mfaAuthenticationFilter(
             UserRepository userRepository,
             MfaService mfaService,
+            MfaSecretRepository mfaSecretRepository,
             MfaSecretCipher mfaSecretCipher,
             MfaProperties mfaProperties,
             AuditService auditService,
@@ -233,7 +235,8 @@ public class SecurityConfig {
         // Dedicated ProviderManager: keeping MfaAuthenticationProvider out of
         // the global one so form login's dao auth stays intact.
         ProviderManager mfaManager =
-                new ProviderManager(new MfaAuthenticationProvider(userRepository, mfaService, mfaSecretCipher));
+                new ProviderManager(new MfaAuthenticationProvider(
+                        userRepository, mfaService, mfaSecretRepository, mfaSecretCipher));
         MfaAuthenticationFilter filter = new MfaAuthenticationFilter(
                 mfaManager, mfaProperties, auditService, trustedCookies);
         // Raw-registered filters get no shared-object wiring: set the pieces

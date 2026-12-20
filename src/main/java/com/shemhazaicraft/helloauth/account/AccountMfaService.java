@@ -5,7 +5,9 @@ import com.shemhazaicraft.helloauth.account.dto.MfaRecoveryCodesResponse;
 import com.shemhazaicraft.helloauth.account.dto.MfaStatusResponse;
 import com.shemhazaicraft.helloauth.audit.AuditService;
 import com.shemhazaicraft.helloauth.configs.MfaProperties;
+import com.shemhazaicraft.helloauth.mfa.MfaSecret;
 import com.shemhazaicraft.helloauth.mfa.MfaSecretCipher;
+import com.shemhazaicraft.helloauth.mfa.MfaSecretRepository;
 import com.shemhazaicraft.helloauth.mfa.MfaService;
 import com.shemhazaicraft.helloauth.user.User;
 import com.shemhazaicraft.helloauth.user.UserRepository;
@@ -18,8 +20,9 @@ import java.util.List;
 
 /**
  * Self-service MFA enrollment (start / confirm / disable / regen recovery
- * codes). The login-side challenge lives in the mfa package; this class only
- * manages the enrolled state.
+ * codes). One confirmed {@link MfaSecret} row per authenticator device;
+ * adding a device never invalidates existing ones. The login-side challenge
+ * lives in the mfa package; this class only manages the enrolled state.
  */
 @Service
 public class AccountMfaService {
@@ -27,6 +30,7 @@ public class AccountMfaService {
     private static final String ISSUER = "HelloAuth";
 
     private final UserRepository userRepository;
+    private final MfaSecretRepository mfaSecretRepository;
     private final MfaService mfaService;
     private final MfaSecretCipher mfaSecretCipher;
     private final MfaProperties properties;
@@ -34,12 +38,14 @@ public class AccountMfaService {
 
     public AccountMfaService(
             UserRepository userRepository,
+            MfaSecretRepository mfaSecretRepository,
             MfaService mfaService,
             MfaSecretCipher mfaSecretCipher,
             MfaProperties properties,
             AuditService auditService
     ) {
         this.userRepository = userRepository;
+        this.mfaSecretRepository = mfaSecretRepository;
         this.mfaService = mfaService;
         this.mfaSecretCipher = mfaSecretCipher;
         this.properties = properties;
@@ -47,7 +53,9 @@ public class AccountMfaService {
     }
 
     public MfaStatusResponse status(User user) {
-        return new MfaStatusResponse(user.isMfaEnabled(), canEnroll(user));
+        return new MfaStatusResponse(
+                user.isMfaEnabled(), canEnroll(user),
+                (int) mfaSecretRepository.countByUserAndConfirmedTrue(user));
     }
 
     @Transactional
@@ -55,15 +63,15 @@ public class AccountMfaService {
         if (!properties.enabled() || !canEnroll(user)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "MFA enrollment is not available");
         }
-        if (user.isMfaEnabled()) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "MFA is already enabled");
-        }
+
+        // A fresh enrollment supersedes any unconfirmed one; confirmed
+        // devices are untouched.
+        mfaSecretRepository.deleteByUserAndConfirmedFalse(user);
 
         String secret = mfaService.generateSecret();
-        // At rest the column holds AES-256-GCM ciphertext; only the
-        // plaintext goes back to the client for QR/manual entry.
-        user.setMfaSecret(mfaSecretCipher.encrypt(secret));
-        userRepository.save(user);
+        // At rest the row holds AES-256-GCM ciphertext; only the plaintext
+        // goes back to the client for QR/manual entry.
+        mfaSecretRepository.save(new MfaSecret(user, mfaSecretCipher.encrypt(secret), "Authenticator"));
 
         String otpauthUri = mfaService.buildOtpAuthUri(secret, user.getUsername(), ISSUER);
         return new MfaEnrollmentResponse(secret, otpauthUri,
@@ -72,12 +80,15 @@ public class AccountMfaService {
 
     @Transactional
     public MfaRecoveryCodesResponse confirmEnrollment(User user, String code) {
-        if (user.getMfaSecret() == null || user.isMfaEnabled()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "No pending MFA enrollment");
-        }
-        if (!mfaService.verifyCode(mfaSecretCipher.decryptOrPlaintext(user.getMfaSecret()), code)) {
+        MfaSecret pending = mfaSecretRepository.findLatestPendingByUser(user)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST, "No pending MFA enrollment"));
+        if (!mfaService.verifyCode(mfaSecretCipher.decryptOrPlaintext(pending.getSecret()), code)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid authentication code");
         }
+
+        pending.setConfirmed(true);
+        mfaSecretRepository.save(pending);
 
         List<String> codes = mfaService.generateRecoveryCodes();
         user.setMfaEnabled(true);
@@ -98,8 +109,8 @@ public class AccountMfaService {
         }
         requireValidCode(user, code);
 
+        mfaSecretRepository.deleteByUser(user);
         user.setMfaEnabled(false);
-        user.setMfaSecret(null);
         user.setMfaRecoveryCodes(null);
         userRepository.save(user);
 
@@ -115,7 +126,7 @@ public class AccountMfaService {
         }
         // Regeneration requires a live authenticator code: recovery codes are
         // for logging in when the device is gone, not for minting new ones.
-        if (!mfaService.verifyCode(mfaSecretCipher.decryptOrPlaintext(user.getMfaSecret()), code)) {
+        if (!matchesAnyConfirmedSecret(user, code)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid authentication code");
         }
 
@@ -131,7 +142,7 @@ public class AccountMfaService {
     }
 
     private void requireValidCode(User user, String code) {
-        if (mfaService.verifyCode(mfaSecretCipher.decryptOrPlaintext(user.getMfaSecret()), code)) {
+        if (matchesAnyConfirmedSecret(user, code)) {
             return;
         }
         List<String> stored = mfaService.readStoredCodes(user.getMfaRecoveryCodes());
@@ -141,6 +152,12 @@ public class AccountMfaService {
         }
         stored.remove(index);
         user.setMfaRecoveryCodes(mfaService.writeStoredCodes(stored));
+    }
+
+    boolean matchesAnyConfirmedSecret(User user, String code) {
+        return mfaSecretRepository.findByUserAndConfirmedTrueOrderByCreatedAtAsc(user).stream()
+                .map(secret -> mfaSecretCipher.decryptOrPlaintext(secret.getSecret()))
+                .anyMatch(plaintext -> mfaService.verifyCode(plaintext, code));
     }
 
     /**

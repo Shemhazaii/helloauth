@@ -95,11 +95,69 @@ class MfaIntegrationTest {
                 .andReturn();
         String handedToClient = objectMapper.readTree(
                 enroll.getResponse().getContentAsString()).get("secret").asText();
+        mockMvc.perform(post("/api/v1/account/mfa/enroll/confirm").with(userJwt(admin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"code\":\"" + mfaService.currentCode(handedToClient) + "\"}"))
+                .andExpect(status().isOk());
 
         String stored = jdbcTemplate.queryForObject(
-                "select mfa_secret from users where username = ?", String.class, admin.getUsername());
+                "select secret from mfa_secrets where user_id = ? and confirmed = true",
+                String.class, admin.getId());
         assertThat(stored).startsWith("enc:v1:").isNotEqualTo(handedToClient);
         assertThat(stored).doesNotContain(handedToClient);
+    }
+
+    @Test
+    void secondEnrollmentAddsDeviceWithoutInvalidatingFirst() throws Exception {
+        // Device 1: enroll + confirm
+        MvcResult enroll1 = mockMvc.perform(
+                        post("/api/v1/account/mfa/enroll").with(userJwt(admin)))
+                .andExpect(status().isOk()).andReturn();
+        String secret1 = objectMapper.readTree(
+                enroll1.getResponse().getContentAsString()).get("secret").asText();
+        mockMvc.perform(post("/api/v1/account/mfa/enroll/confirm").with(userJwt(admin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"code\":\"" + mfaService.currentCode(secret1) + "\"}"))
+                .andExpect(status().isOk());
+
+        // Device 2: enroll again while already enabled — must not 409
+        MvcResult enroll2 = mockMvc.perform(
+                        post("/api/v1/account/mfa/enroll").with(userJwt(admin)))
+                .andExpect(status().isOk()).andReturn();
+        String secret2 = objectMapper.readTree(
+                enroll2.getResponse().getContentAsString()).get("secret").asText();
+        assertThat(secret2).isNotEqualTo(secret1);
+        mockMvc.perform(post("/api/v1/account/mfa/enroll/confirm").with(userJwt(admin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"code\":\"" + mfaService.currentCode(secret2) + "\"}"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/v1/account/mfa/status").with(userJwt(admin)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.enabled").value(true))
+                .andExpect(jsonPath("$.deviceCount").value(2));
+
+        // Device 1's code still passes the login challenge
+        MockHttpSession session = new MockHttpSession();
+        mockMvc.perform(post("/login").session(session).with(csrf())
+                        .param("username", admin.getUsername())
+                        .param("password", "Test-Pass-123"))
+                .andExpect(redirectedUrl("http://localhost:3000/mfa"));
+        mockMvc.perform(post("/mfa").session(session).with(csrf())
+                        .param("code", mfaService.currentCode(secret1)))
+                .andExpect(redirectedUrl("/"));
+
+        // Disable with device 2's code wipes all devices
+        mockMvc.perform(post("/api/v1/account/mfa/disable").with(userJwt(admin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"code\":\"" + mfaService.currentCode(secret2) + "\"}"))
+                .andExpect(status().isNoContent());
+        Integer rows = jdbcTemplate.queryForObject(
+                "select count(*) from mfa_secrets where user_id = ?", Integer.class, admin.getId());
+        assertThat(rows).isZero();
+        mockMvc.perform(get("/api/v1/account/mfa/status").with(userJwt(admin)))
+                .andExpect(jsonPath("$.enabled").value(false))
+                .andExpect(jsonPath("$.deviceCount").value(0));
     }
 
     @Test

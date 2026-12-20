@@ -20,12 +20,15 @@ public class MfaAuthenticationProvider implements AuthenticationProvider {
 
     private final UserRepository userRepository;
     private final MfaService mfaService;
+    private final MfaSecretRepository mfaSecretRepository;
     private final MfaSecretCipher mfaSecretCipher;
 
     public MfaAuthenticationProvider(UserRepository userRepository, MfaService mfaService,
+                                     MfaSecretRepository mfaSecretRepository,
                                      MfaSecretCipher mfaSecretCipher) {
         this.userRepository = userRepository;
         this.mfaService = mfaService;
+        this.mfaSecretRepository = mfaSecretRepository;
         this.mfaSecretCipher = mfaSecretCipher;
     }
 
@@ -36,12 +39,17 @@ public class MfaAuthenticationProvider implements AuthenticationProvider {
         User user = userRepository.findByUsername(token.getUsername())
                 .orElseThrow(() -> new BadCredentialsException("Invalid authentication code"));
 
-        if (!user.isMfaEnabled() || user.getMfaSecret() == null) {
+        if (!user.isMfaEnabled()
+                || mfaSecretRepository.findByUserAndConfirmedTrueOrderByCreatedAtAsc(user).isEmpty()) {
             throw new BadCredentialsException("MFA not enrolled");
         }
 
         boolean recoveryUsed = false;
-        if (!mfaService.verifyCode(mfaSecretCipher.decryptOrPlaintext(user.getMfaSecret()), token.getCode())) {
+        boolean totpOk = mfaSecretRepository
+                .findByUserAndConfirmedTrueOrderByCreatedAtAsc(user).stream()
+                .map(secret -> mfaSecretCipher.decryptOrPlaintext(secret.getSecret()))
+                .anyMatch(plaintext -> mfaService.verifyCode(plaintext, token.getCode()));
+        if (!totpOk) {
             List<String> stored = mfaService.readStoredCodes(user.getMfaRecoveryCodes());
             int index = mfaService.matchRecoveryCode(stored, token.getCode());
             if (index < 0) {
