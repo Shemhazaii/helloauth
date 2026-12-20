@@ -65,7 +65,7 @@ public class MfaPairingService {
     public record PairingCodeResult(String code, String qrDataUri, String expiresAt) {
     }
 
-    public record RedeemResult(String accessToken, String expiresAt, UUID deviceId) {
+    public record RedeemResult(String accessToken, String expiresAt, UUID deviceId, String username) {
     }
 
     @Transactional
@@ -109,7 +109,8 @@ public class MfaPairingService {
         auditService.record(
                 AuditService.DEVICE_PAIRED, AuditService.SUCCESS,
                 user.getUsername(), null, "Authenticator paired: " + device.getId());
-        return new RedeemResult(token, Instant.now().plus(DEVICE_JWT_TTL).toString(), device.getId());
+        return new RedeemResult(token, Instant.now().plus(DEVICE_JWT_TTL).toString(),
+                device.getId(), user.getUsername());
     }
 
     private String randomCode() {
